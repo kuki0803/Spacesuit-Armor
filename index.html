@@ -1,0 +1,3228 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>月表隕星 · LUNAR HORIZON</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23040a16'/%3E%3Ccircle cx='12' cy='12' r='6' fill='%232e73b8'/%3E%3Cpath d='M25 6L16 17' stroke='%23ffbd69' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='17' r='2.6' fill='%23fff6da'/%3E%3C/svg%3E" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #02050b;
+      color: #eef3f8;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      touch-action: none;
+    }
+
+    #game-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #02050b;
+    }
+
+    canvas#game {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Subtle cinematic vignette & critical damage pulse */
+    #vignette {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at 50% 45%, transparent 56%, rgba(1, 3, 8, 0.58) 100%);
+      transition: box-shadow 0.25s ease;
+      z-index: 2;
+    }
+
+    #damage-flash {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at 50% 50%, rgba(235, 76, 56, 0.08) 25%, rgba(215, 45, 38, 0.55) 100%);
+      opacity: 0;
+      transition: opacity 0.08s ease-out;
+      z-index: 3;
+    }
+
+    #critical-pulse {
+      pointer-events: none;
+      position: absolute;
+      inset: 0;
+      box-shadow: inset 0 0 110px rgba(220, 52, 48, 0.55);
+      opacity: 0;
+      z-index: 2;
+    }
+
+    #critical-pulse.active {
+      animation: critBreath 1.5s ease-in-out infinite;
+    }
+
+    @keyframes critBreath {
+      0%, 100% { opacity: 0.18; }
+      50% { opacity: 0.68; }
+    }
+
+    /* HUD */
+    #hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      padding: clamp(12px, 2.2vw, 22px) clamp(14px, 2.6vw, 28px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+
+    #hud.visible {
+      opacity: 1;
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .hud-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .hud-label {
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: rgba(204, 220, 238, 0.68);
+      font-weight: 500;
+    }
+
+    /* Suit Integrity (3 hits max) */
+    .hull-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hull-pip {
+      position: relative;
+      width: 30px;
+      height: 11px;
+      transform: skewX(-20deg);
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      overflow: hidden;
+      transition: transform 0.2s ease, border-color 0.25s ease, background 0.25s ease;
+    }
+
+    .hull-pip::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, #dcecfb, #8cc8f5);
+      transition: opacity 0.2s ease, background 0.25s ease;
+      opacity: 0;
+    }
+
+    .hull-pip.alive::after {
+      opacity: 1;
+    }
+
+    .hull-pip.warn::after {
+      background: linear-gradient(90deg, #ffd089, #f59e0b);
+    }
+
+    .hull-pip.crit::after {
+      background: linear-gradient(90deg, #ff9d98, #e5484d);
+    }
+
+    .hull-pip.broken {
+      transform: skewX(-20deg) scale(0.92);
+      border-color: rgba(229, 72, 77, 0.42);
+      background: rgba(229, 72, 77, 0.12);
+    }
+
+    .hull-pip.flash-break {
+      animation: pipBreak 0.45s ease-out;
+    }
+
+    @keyframes pipBreak {
+      0% { transform: skewX(-20deg) scale(1.22); border-color: #fff; background: #ff7b6b; }
+      100% { transform: skewX(-20deg) scale(0.92); border-color: rgba(229, 72, 77, 0.42); background: rgba(229, 72, 77, 0.12); }
+    }
+
+    .hull-text {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: #e8f1fa;
+      margin-left: 2px;
+    }
+
+    /* Center timer & wave */
+    .hud-center {
+      align-items: center;
+      text-align: center;
+    }
+
+    .hud-time {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: clamp(20px, 2.8vw, 28px);
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      line-height: 1;
+      color: #f4f8fc;
+      text-shadow: 0 2px 16px rgba(0, 0, 0, 0.7);
+    }
+
+    .hud-wave {
+      font-size: 11px;
+      letter-spacing: 0.22em;
+      color: rgba(196, 218, 240, 0.75);
+      text-transform: uppercase;
+    }
+
+    /* Right score & controls */
+    .hud-right {
+      align-items: flex-end;
+      text-align: right;
+    }
+
+    .score-line {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .hud-score {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: clamp(19px, 2.6vw, 26px);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      line-height: 1;
+      color: #f4f8fc;
+      text-shadow: 0 2px 16px rgba(0, 0, 0, 0.7);
+    }
+
+    .hud-best {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: rgba(196, 218, 240, 0.65);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hud-combo {
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      color: #ffd089;
+      font-weight: 600;
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .hud-combo.active {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .icon-btns {
+      display: flex;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(6, 12, 24, 0.45);
+      backdrop-filter: blur(8px);
+      color: rgba(232, 240, 248, 0.88);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.94);
+    }
+
+    /* Bottom bar: Dash gauge & mobile controls */
+    .hud-bottom {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .dash-widget {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 118px;
+      margin-left: auto;
+      align-items: flex-end;
+    }
+
+    .dash-track {
+      width: 118px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    .dash-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #9ad0f5, #eef7ff);
+      border-radius: 99px;
+      transition: opacity 0.2s ease;
+    }
+
+    .dash-meta {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: rgba(204, 220, 238, 0.72);
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    /* Wave Banner */
+    #wave-banner {
+      pointer-events: none;
+      position: absolute;
+      top: 21%;
+      left: 50%;
+      transform: translate(-50%, -10px);
+      text-align: center;
+      z-index: 6;
+      opacity: 0;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    #wave-banner.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .wave-banner-sub {
+      font-size: 11px;
+      letter-spacing: 0.32em;
+      color: rgba(255, 198, 128, 0.92);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .wave-banner-title {
+      font-size: clamp(20px, 3.4vw, 30px);
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      color: #f6f8fb;
+      text-shadow: 0 2px 24px rgba(0, 0, 0, 0.85);
+    }
+
+    .wave-banner-rule {
+      width: 120px;
+      height: 1px;
+      margin: 8px auto 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 196, 122, 0.75), transparent);
+    }
+
+    /* Overlays: Title / Pause / Game Over */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+    }
+
+    .overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Title screen floats cleanly over live starfield & skyscrapers */
+    #title-screen {
+      flex-direction: column;
+      justify-content: flex-start;
+      padding-top: clamp(44px, 12vh, 118px);
+      text-align: center;
+      background: linear-gradient(180deg, rgba(2, 5, 12, 0.42) 0%, rgba(2, 5, 12, 0.12) 55%, rgba(2, 5, 12, 0.25) 100%);
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      letter-spacing: 0.36em;
+      text-transform: uppercase;
+      color: rgba(188, 214, 238, 0.78);
+      margin-bottom: 12px;
+    }
+
+    .game-title {
+      font-size: clamp(36px, 6.4vw, 62px);
+      font-weight: 600;
+      letter-spacing: 0.24em;
+      text-indent: 0.24em;
+      color: #f4f7fb;
+      line-height: 1.1;
+      text-shadow: 0 4px 32px rgba(0, 0, 0, 0.75);
+      margin-bottom: 10px;
+    }
+
+    .game-subtitle {
+      font-size: clamp(13px, 1.8vw, 15px);
+      letter-spacing: 0.08em;
+      color: rgba(212, 224, 238, 0.8);
+      max-width: 460px;
+      line-height: 1.6;
+      margin-bottom: 30px;
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
+    }
+
+    .btn-primary {
+      appearance: none;
+      border: 1px solid rgba(226, 239, 252, 0.65);
+      background: rgba(236, 244, 252, 0.94);
+      color: #07101c;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-indent: 0.22em;
+      padding: 13px 34px;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: transform 0.16s ease, background 0.18s ease, box-shadow 0.22s ease;
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
+    }
+
+    .btn-primary:hover {
+      background: #ffffff;
+      transform: translateY(-2px);
+      box-shadow: 0 14px 40px rgba(140, 200, 245, 0.22), 0 8px 24px rgba(0, 0, 0, 0.5);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0) scale(0.98);
+    }
+
+    .btn-ghost {
+      appearance: none;
+      border: 1px solid rgba(216, 230, 244, 0.34);
+      background: rgba(6, 12, 24, 0.5);
+      color: #e6eff8;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.2em;
+      text-indent: 0.2em;
+      padding: 11px 28px;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.6);
+    }
+
+    .controls-hint {
+      margin-top: 22px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      border: 1px solid rgba(204, 224, 244, 0.14);
+      background: rgba(3, 8, 18, 0.56);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px 18px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      color: rgba(218, 232, 246, 0.88);
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+    }
+
+    .keycap {
+      display: inline-block;
+      padding: 2px 7px;
+      border: 1px solid rgba(212, 228, 244, 0.32);
+      border-radius: 3px;
+      background: rgba(4, 10, 20, 0.52);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      color: #edf4fb;
+      margin-right: 4px;
+    }
+
+    /* Mission Report / Pause Glass Card */
+    .panel {
+      width: min(440px, 100%);
+      padding: 30px 28px 26px;
+      background: rgba(7, 13, 24, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(210, 226, 242, 0.18);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      text-align: center;
+    }
+
+    .panel-kicker {
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: rgba(229, 102, 92, 0.92);
+      margin-bottom: 8px;
+    }
+
+    .panel-kicker.neutral {
+      color: rgba(176, 208, 236, 0.85);
+    }
+
+    .panel-title {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-indent: 0.18em;
+      color: #f4f7fb;
+      margin-bottom: 20px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      margin-bottom: 22px;
+    }
+
+    .stat-cell {
+      background: rgba(8, 15, 28, 0.92);
+      padding: 13px 10px;
+    }
+
+    .stat-val {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 22px;
+      font-weight: 600;
+      color: #f4f8fc;
+      line-height: 1.15;
+    }
+
+    .stat-val.accent {
+      color: #ffd089;
+    }
+
+    .stat-lbl {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: rgba(188, 206, 226, 0.68);
+      margin-top: 4px;
+    }
+
+    .new-record-badge {
+      display: none;
+      margin: -8px auto 16px;
+      font-size: 11px;
+      letter-spacing: 0.24em;
+      color: #ffd089;
+    }
+
+    .new-record-badge.show {
+      display: block;
+    }
+
+    .panel-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    /* Touch controls (shown automatically on coarse pointers or narrow touch viewports) */
+    #touch-controls {
+      position: absolute;
+      inset: auto 0 0 0;
+      z-index: 8;
+      display: none;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 16px 18px 20px;
+      pointer-events: none;
+    }
+
+    #touch-controls.enabled {
+      display: flex;
+    }
+
+    .touch-cluster {
+      display: flex;
+      gap: 12px;
+      pointer-events: auto;
+    }
+
+    .touch-btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1px solid rgba(226, 238, 250, 0.28);
+      background: rgba(8, 16, 30, 0.48);
+      backdrop-filter: blur(8px);
+      color: #edf4fb;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.1s ease, transform 0.1s ease;
+    }
+
+    .touch-btn.pressed {
+      background: rgba(170, 214, 248, 0.3);
+      border-color: rgba(235, 245, 255, 0.72);
+      transform: scale(0.93);
+    }
+
+    .touch-btn.dash {
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      font-weight: 600;
+    }
+
+    @media (max-width: 640px) {
+      .hull-pip { width: 22px; height: 9px; }
+      .controls-hint { gap: 8px 12px; font-size: 11px; }
+      .panel { padding: 24px 20px 22px; }
+      .dash-widget { margin-bottom: 68px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="game"></canvas>
+    <div id="vignette"></div>
+    <div id="critical-pulse"></div>
+    <div id="damage-flash"></div>
+
+    <!-- In-Game HUD -->
+    <div id="hud">
+      <div class="hud-top">
+        <div class="hud-group">
+          <div class="hud-label">太空衣裝甲 · HULL</div>
+          <div class="hull-row" aria-label="剩餘裝甲">
+            <div class="hull-pip alive" id="pip-0"></div>
+            <div class="hull-pip alive" id="pip-1"></div>
+            <div class="hull-pip alive" id="pip-2"></div>
+            <span class="hull-text" id="hull-text">3/3</span>
+          </div>
+        </div>
+
+        <div class="hud-group hud-center">
+          <div class="hud-time" id="hud-time">00:00</div>
+          <div class="hud-wave" id="hud-wave">WAVE 01</div>
+        </div>
+
+        <div class="hud-group hud-right">
+          <div class="score-line">
+            <span class="hud-score" id="hud-score">0</span>
+            <div class="icon-btns">
+              <button class="icon-btn" id="btn-mute" title="切換音效 (M)" aria-label="切換音效">
+                <svg id="icon-sound-on" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <line x1="23" y1="9" x2="17" y2="15"></line>
+                  <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+              </button>
+              <button class="icon-btn" id="btn-pause" title="暫停 (P)" aria-label="暫停">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                  <line x1="8" y1="5" x2="8" y2="19"></line>
+                  <line x1="16" y1="5" x2="16" y2="19"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="hud-best" id="hud-best">BEST 0</div>
+          <div class="hud-combo" id="hud-combo">驚險擦身 ×2</div>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="dash-widget">
+          <div class="dash-meta">
+            <span>RCS 噴射</span>
+            <span id="dash-state" style="color:#eef6ff">READY</span>
+          </div>
+          <div class="dash-track">
+            <div class="dash-fill" id="dash-fill"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Wave Alert Banner -->
+    <div id="wave-banner">
+      <div class="wave-banner-sub" id="wave-banner-sub">INCOMING BARRAGE</div>
+      <div class="wave-banner-title" id="wave-banner-title">流星雨來襲</div>
+      <div class="wave-banner-rule"></div>
+    </div>
+
+    <!-- Touch Controls -->
+    <div id="touch-controls">
+      <div class="touch-cluster">
+        <button class="touch-btn" id="t-left" aria-label="向左移動">◄</button>
+        <button class="touch-btn" id="t-right" aria-label="向右移動">►</button>
+      </div>
+      <div class="touch-cluster">
+        <button class="touch-btn dash" id="t-dash" aria-label="噴射閃避">RCS</button>
+        <button class="touch-btn" id="t-jump" aria-label="低重力跳躍">▲</button>
+      </div>
+    </div>
+
+    <!-- Title Screen -->
+    <div id="title-screen" class="overlay active">
+      <div class="eyebrow">INTERSTELLAR CITADEL · SECTOR 09</div>
+      <h1 class="game-title">月表隕星</h1>
+      <p class="game-subtitle">立足於星際高樓環繞的月球高台，閃避從深空墜落的流星雨。太空衣僅能承受三次撞擊。</p>
+      <button class="btn-primary" id="btn-start">開始任務</button>
+      <div class="controls-hint">
+        <span><span class="keycap">A</span><span class="keycap">D</span>或方向鍵移動</span>
+        <span><span class="keycap">SPACE</span>低重力跳躍</span>
+        <span><span class="keycap">SHIFT</span>噴射閃避</span>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-screen" class="overlay">
+      <div class="panel">
+        <div class="panel-kicker neutral">TELEMETRY PAUSED</div>
+        <h2 class="panel-title">任務暫停</h2>
+        <div class="panel-actions">
+          <button class="btn-primary" id="btn-resume">繼續任務</button>
+          <button class="btn-ghost" id="btn-pause-restart">重新開始</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-screen" class="overlay">
+      <div class="panel">
+        <div class="panel-kicker">SUIT INTEGRITY 0/3 · SIGNAL LOST</div>
+        <h2 class="panel-title">任務失敗</h2>
+        <div class="new-record-badge" id="new-record-badge">★ 刷新歷史最佳紀錄 ★</div>
+        <div class="stats-grid">
+          <div class="stat-cell">
+            <div class="stat-val" id="go-time">00:00</div>
+            <div class="stat-lbl">存活時間</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-val accent" id="go-score">0</div>
+            <div class="stat-lbl">任務分數</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-val" id="go-dodged">0</div>
+            <div class="stat-lbl">閃避流星</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-val" id="go-close">0</div>
+            <div class="stat-lbl">驚險擦身</div>
+          </div>
+        </div>
+        <div class="panel-actions">
+          <button class="btn-primary" id="btn-retry">再次挑戰</button>
+          <button class="btn-ghost" id="btn-home">返回標題</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // ---------------------------------------------------------
+    // Constants & Configuration
+    // ---------------------------------------------------------
+    const MAX_HITS = 3;
+    const STORAGE_KEY = 'lunar_horizon_best_v1';
+    const GRAVITY = 560;              // Authentic buoyant lunar feel
+    const MOVE_ACCEL = 1580;
+    const MOVE_MAX_SPEED = 325;
+    const GROUND_DRAG = 8.4;
+    const AIR_DRAG = 2.6;
+    const JUMP_VEL = -355;
+    const DASH_SPEED = 690;
+    const DASH_DURATION = 0.19;
+    const DASH_COOLDOWN = 1.65;
+    const INVULN_DURATION = 1.65;
+
+    // ---------------------------------------------------------
+    // DOM References
+    // ---------------------------------------------------------
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const hud = document.getElementById('hud');
+    const hullText = document.getElementById('hull-text');
+    const pips = [
+      document.getElementById('pip-0'),
+      document.getElementById('pip-1'),
+      document.getElementById('pip-2')
+    ];
+    const hudTime = document.getElementById('hud-time');
+    const hudWave = document.getElementById('hud-wave');
+    const hudScore = document.getElementById('hud-score');
+    const hudBest = document.getElementById('hud-best');
+    const hudCombo = document.getElementById('hud-combo');
+    const dashFill = document.getElementById('dash-fill');
+    const dashState = document.getElementById('dash-state');
+    const waveBanner = document.getElementById('wave-banner');
+    const waveBannerSub = document.getElementById('wave-banner-sub');
+    const waveBannerTitle = document.getElementById('wave-banner-title');
+    const damageFlash = document.getElementById('damage-flash');
+    const criticalPulse = document.getElementById('critical-pulse');
+
+    const titleScreen = document.getElementById('title-screen');
+    const pauseScreen = document.getElementById('pause-screen');
+    const gameoverScreen = document.getElementById('gameover-screen');
+    const newRecordBadge = document.getElementById('new-record-badge');
+    const goTime = document.getElementById('go-time');
+    const goScore = document.getElementById('go-score');
+    const goDodged = document.getElementById('go-dodged');
+    const goClose = document.getElementById('go-close');
+
+    const btnStart = document.getElementById('btn-start');
+    const btnResume = document.getElementById('btn-resume');
+    const btnPauseRestart = document.getElementById('btn-pause-restart');
+    const btnRetry = document.getElementById('btn-retry');
+    const btnHome = document.getElementById('btn-home');
+    const btnPause = document.getElementById('btn-pause');
+    const btnMute = document.getElementById('btn-mute');
+    const iconSoundOn = document.getElementById('icon-sound-on');
+    const iconSoundOff = document.getElementById('icon-sound-off');
+
+    const touchControls = document.getElementById('touch-controls');
+    const tLeft = document.getElementById('t-left');
+    const tRight = document.getElementById('t-right');
+    const tJump = document.getElementById('t-jump');
+    const tDash = document.getElementById('t-dash');
+
+    // ---------------------------------------------------------
+    // Audio Engine (Procedural Web Audio Foley & Ambience)
+    // ---------------------------------------------------------
+    const audio = {
+      ctx: null,
+      master: null,
+      noiseBuffer: null,
+      droneGain: null,
+      muted: false,
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+          return;
+        }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.65;
+        this.master.connect(this.ctx.destination);
+
+        // Pre-bake 2s white noise buffer
+        const len = this.ctx.sampleRate * 2;
+        this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+        // Ultra-subtle deep space resonant bed
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        this.droneGain = this.ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.value = 46;
+        osc2.type = 'triangle';
+        osc2.frequency.value = 69.2;
+        filter.type = 'lowpass';
+        filter.frequency.value = 140;
+        this.droneGain.gain.value = 0.055;
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(this.droneGain);
+        this.droneGain.connect(this.master);
+        osc1.start();
+        osc2.start();
+      },
+      setMuted(m) {
+        this.muted = m;
+        if (this.master && this.ctx) {
+          this.master.gain.setTargetAtTime(m ? 0 : 0.65, this.ctx.currentTime, 0.04);
+        }
+        iconSoundOn.style.display = m ? 'none' : 'block';
+        iconSoundOff.style.display = m ? 'block' : 'none';
+      },
+      playJump() {
+        if (!this.ctx || this.muted) return;
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(340, t);
+        bp.frequency.exponentialRampToValueAtTime(680, t + 0.12);
+        bp.Q.value = 1.4;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        src.connect(bp); bp.connect(g); g.connect(this.master);
+        src.start(t); src.stop(t + 0.15);
+      },
+      playDash() {
+        if (!this.ctx || this.muted) return;
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = 'bandpass';
+        hp.frequency.setValueAtTime(1400, t);
+        hp.frequency.exponentialRampToValueAtTime(520, t + 0.22);
+        hp.Q.value = 0.8;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.22, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        src.connect(hp); hp.connect(g); g.connect(this.master);
+        src.start(t); src.stop(t + 0.26);
+      },
+      playImpact(size, distFactor) {
+        if (!this.ctx || this.muted) return;
+        const t = this.ctx.currentTime;
+        const vol = Math.max(0.08, Math.min(1, distFactor)) * (size === 'heavy' ? 0.55 : size === 'normal' ? 0.34 : 0.18);
+
+        // Muffled lunar ground thump
+        const osc = this.ctx.createOscillator();
+        const og = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(size === 'heavy' ? 98 : 130, t);
+        osc.frequency.exponentialRampToValueAtTime(28, t + (size === 'heavy' ? 0.48 : 0.26));
+        og.gain.setValueAtTime(vol, t);
+        og.gain.exponentialRampToValueAtTime(0.001, t + (size === 'heavy' ? 0.5 : 0.28));
+        osc.connect(og); og.connect(this.master);
+        osc.start(t); osc.stop(t + 0.52);
+
+        // Helmet-transmitted debris crackle
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(size === 'heavy' ? 680 : 520, t);
+        lp.frequency.exponentialRampToValueAtTime(140, t + 0.3);
+        const ng = this.ctx.createGain();
+        ng.gain.setValueAtTime(vol * 0.55, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+        src.connect(lp); lp.connect(ng); ng.connect(this.master);
+        src.start(t); src.stop(t + 0.36);
+      },
+      playMeteorEntry(heavy) {
+        if (!this.ctx || this.muted || !heavy) return;
+        const t = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(980, t);
+        bp.frequency.exponentialRampToValueAtTime(190, t + 0.65);
+        bp.Q.value = 3.2;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.14, t + 0.14);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
+        src.connect(bp); bp.connect(g); g.connect(this.master);
+        src.start(t); src.stop(t + 0.72);
+      },
+      playNearMiss(combo) {
+        if (!this.ctx || this.muted) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        const base = 520 + Math.min(combo, 8) * 55;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 1.28, t + 0.13);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.11, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        osc.connect(g); g.connect(this.master);
+        osc.start(t); osc.stop(t + 0.25);
+      },
+      playHit(remaining) {
+        if (!this.ctx || this.muted) return;
+        const t = this.ctx.currentTime;
+        // Crunch impact
+        const osc = this.ctx.createOscillator();
+        const og = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(155, t);
+        osc.frequency.exponentialRampToValueAtTime(34, t + 0.34);
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 420;
+        og.gain.setValueAtTime(0.45, t);
+        og.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+        osc.connect(lp); lp.connect(og); og.connect(this.master);
+        osc.start(t); osc.stop(t + 0.4);
+
+        // Suit integrity warning beeps
+        const beeps = remaining === 0 ? 3 : 2;
+        for (let i = 0; i < beeps; i++) {
+          const b = this.ctx.createOscillator();
+          const bg = this.ctx.createGain();
+          const st = t + 0.08 + i * 0.12;
+          b.type = 'triangle';
+          b.frequency.setValueAtTime(remaining === 1 ? 820 : remaining === 0 ? 310 : 620, st);
+          bg.gain.setValueAtTime(0.001, st);
+          bg.gain.linearRampToValueAtTime(0.14, st + 0.01);
+          bg.gain.exponentialRampToValueAtTime(0.001, st + 0.09);
+          b.connect(bg); bg.connect(this.master);
+          b.start(st); b.stop(st + 0.1);
+        }
+      },
+      playWaveAlert() {
+        if (!this.ctx || this.muted) return;
+        const t = this.ctx.currentTime;
+        [330, 440].forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const st = t + i * 0.18;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, st);
+          g.gain.setValueAtTime(0.001, st);
+          g.gain.linearRampToValueAtTime(0.11, st + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.001, st + 0.55);
+          osc.connect(g); g.connect(this.master);
+          osc.start(st); osc.stop(st + 0.58);
+        });
+      }
+    };
+
+    // ---------------------------------------------------------
+    // Viewport & Scene Metrics
+    // ---------------------------------------------------------
+    let W = 1280;
+    let H = 720;
+    let DPR = 1;
+    let groundY = 580;
+
+    // Offscreen cached layers for crisp performance & rich photorealism
+    let backdropCanvas = document.createElement('canvas');
+    let cityCanvas = document.createElement('canvas');
+    let terrainCanvas = document.createElement('canvas');
+
+    // Dynamic world props
+    let stars = [];
+    let farTowers = [];
+    let midTowers = [];
+    let sideMonoliths = [];
+    let elevatorCars = [];
+    let searchlights = [];
+    let bgMeteors = [];
+    let craters = [];
+
+    // Deterministic seeded PRNG for consistent architectural artistry
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return () => {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.parentElement.getBoundingClientRect();
+      W = Math.max(320, Math.round(rect.width));
+      H = Math.max(320, Math.round(rect.height));
+      canvas.width = Math.round(W * DPR);
+      canvas.height = Math.round(H * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      groundY = Math.round(H * 0.805);
+      buildSceneLayers();
+
+      // Keep astronaut inside resized bounds
+      if (player) {
+        player.x = Math.max(playerMargin(), Math.min(W - playerMargin(), player.x));
+        if (player.onGround) player.y = groundY;
+      }
+    }
+
+    function playerMargin() {
+      return Math.max(28, Math.min(64, W * 0.055));
+    }
+
+    // ---------------------------------------------------------
+    // Build Photorealistic Space + Interstellar Skyscrapers
+    // ---------------------------------------------------------
+    function buildSceneLayers() {
+      const rand = mulberry32(20261229);
+
+      // Pre-compute Earthrise geometry so stars never shine through the planet
+      const earthR = Math.max(58, Math.min(138, Math.min(W, H) * 0.165));
+      const earthX = W * 0.18 + earthR * 0.18;
+      const earthY = H * 0.24;
+
+      // 1. Stars
+      stars = [];
+      const starCount = Math.round(Math.min(480, Math.max(200, (W * H) / 2500)));
+      const spectral = [
+        [205, 224, 255], // B/A blue-white
+        [244, 247, 255], // white
+        [255, 244, 224], // G warm white
+        [255, 220, 182]  // K faint amber
+      ];
+      for (let i = 0; i < starCount; i++) {
+        const sx = rand() * W;
+        const y = Math.pow(rand(), 1.15) * (groundY - 8);
+        if (Math.hypot(sx - earthX, y - earthY) < earthR + 3) continue;
+        const col = spectral[rand() < 0.25 ? 0 : rand() < 0.65 ? 1 : rand() < 0.9 ? 2 : 3];
+        const bright = rand();
+        stars.push({
+          x: sx,
+          y,
+          r: bright > 0.97 ? 1.8 + rand() * 0.8 : bright > 0.85 ? 1.15 + rand() * 0.45 : 0.45 + rand() * 0.65,
+          a: 0.28 + bright * 0.72,
+          twinkleSpeed: 0.7 + rand() * 2.4,
+          phase: rand() * Math.PI * 2,
+          color: col,
+          spike: bright > 0.982
+        });
+      }
+
+      // 2. Backdrop Offscreen (Void + subtle Milky Way dust band + photorealistic Earthrise)
+      backdropCanvas.width = Math.round(W * DPR);
+      backdropCanvas.height = Math.round(H * DPR);
+      const bctx = backdropCanvas.getContext('2d');
+      bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      const skyGrad = bctx.createLinearGradient(0, 0, 0, groundY + 40);
+      skyGrad.addColorStop(0, '#010308');
+      skyGrad.addColorStop(0.45, '#040914');
+      skyGrad.addColorStop(0.82, '#0a1426');
+      skyGrad.addColorStop(1, '#152236');
+      bctx.fillStyle = skyGrad;
+      bctx.fillRect(0, 0, W, H);
+
+      // Subtle diagonal interstellar dust / Milky Way band (warm silver + slate blue, NO neon purple)
+      bctx.save();
+      bctx.translate(W * 0.56, H * 0.31);
+      bctx.rotate(-0.34);
+      const mwLen = W * 1.45;
+      const mwH = Math.max(120, H * 0.28);
+      const mwGrad = bctx.createLinearGradient(0, -mwH, 0, mwH);
+      mwGrad.addColorStop(0, 'rgba(130, 160, 200, 0)');
+      mwGrad.addColorStop(0.32, 'rgba(140, 168, 208, 0.045)');
+      mwGrad.addColorStop(0.5, 'rgba(218, 206, 188, 0.068)');
+      mwGrad.addColorStop(0.68, 'rgba(128, 158, 196, 0.042)');
+      mwGrad.addColorStop(1, 'rgba(130, 160, 200, 0)');
+      bctx.fillStyle = mwGrad;
+      bctx.fillRect(-mwLen / 2, -mwH, mwLen, mwH * 2);
+
+      // Soft star-cloud pockets along the galactic plane
+      for (let i = 0; i < 16; i++) {
+        const cx = (rand() - 0.5) * mwLen * 0.85;
+        const cy = (rand() - 0.5) * mwH * 0.65;
+        const cr = 50 + rand() * 140;
+        const pg = bctx.createRadialGradient(cx, cy, 0, cx, cy, cr);
+        const warm = rand() > 0.45;
+        pg.addColorStop(0, warm ? 'rgba(225, 212, 190, 0.045)' : 'rgba(136, 178, 224, 0.042)');
+        pg.addColorStop(1, 'rgba(0,0,0,0)');
+        bctx.fillStyle = pg;
+        bctx.beginPath();
+        bctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        bctx.fill();
+      }
+      bctx.restore();
+
+      // Photorealistic Earthrise high in the upper-left sky
+      // Outer Rayleigh atmosphere scatter halo (strictly nested circles!)
+      const halo = bctx.createRadialGradient(earthX, earthY, earthR * 0.88, earthX, earthY, earthR * 1.48);
+      halo.addColorStop(0, 'rgba(92, 168, 250, 0.34)');
+      halo.addColorStop(0.4, 'rgba(56, 122, 214, 0.12)');
+      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      bctx.fillStyle = halo;
+      bctx.beginPath();
+      bctx.arc(earthX, earthY, earthR * 1.48, 0, Math.PI * 2);
+      bctx.fill();
+
+      // Clipped Earth sphere
+      bctx.save();
+      bctx.beginPath();
+      bctx.arc(earthX, earthY, earthR, 0, Math.PI * 2);
+      bctx.clip();
+
+      // Rich deep-cobalt ocean base lit from upper-left solar angle (inner circle strictly inside outer)
+      const ocean = bctx.createRadialGradient(
+        earthX - earthR * 0.36, earthY - earthR * 0.32, earthR * 0.05,
+        earthX, earthY, earthR * 1.12
+      );
+      ocean.addColorStop(0, '#4ca2e8');
+      ocean.addColorStop(0.3, '#1e69b8');
+      ocean.addColorStop(0.62, '#0d3770');
+      ocean.addColorStop(0.92, '#061a3b');
+      ocean.addColorStop(1, '#030c1d');
+      bctx.fillStyle = ocean;
+      bctx.fillRect(earthX - earthR, earthY - earthR, earthR * 2, earthR * 2);
+
+      // Subtle sculpted landmasses (olive-emerald coastal plains + warm ochre interiors)
+      bctx.save();
+      if ('filter' in bctx) bctx.filter = 'blur(3.2px)';
+      bctx.translate(earthX, earthY);
+      const landBlobs = [
+        { x: -0.44, y: -0.22, rx: 0.28, ry: 0.18, rot: -0.35, col: 'rgba(66, 118, 92, 0.56)' },
+        { x: -0.32, y: -0.05, rx: 0.22, ry: 0.12, rot: 0.28, col: 'rgba(136, 146, 108, 0.42)' },
+        { x: -0.58, y: 0.08, rx: 0.18, ry: 0.26, rot: 0.15, col: 'rgba(72, 116, 86, 0.48)' },
+        { x: -0.05, y: -0.48, rx: 0.32, ry: 0.14, rot: -0.18, col: 'rgba(92, 134, 112, 0.44)' },
+        { x: 0.16, y: -0.18, rx: 0.24, ry: 0.19, rot: 0.45, col: 'rgba(84, 112, 92, 0.38)' },
+        { x: -0.18, y: 0.36, rx: 0.25, ry: 0.13, rot: -0.25, col: 'rgba(70, 108, 86, 0.34)' },
+        { x: -0.36, y: -0.26, rx: 0.11, ry: 0.07, rot: -0.2, col: 'rgba(176, 162, 122, 0.36)' }
+      ];
+      landBlobs.forEach(lb => {
+        bctx.save();
+        bctx.translate(lb.x * earthR, lb.y * earthR);
+        bctx.rotate(lb.rot);
+        bctx.fillStyle = lb.col;
+        bctx.beginPath();
+        bctx.ellipse(0, 0, lb.rx * earthR, lb.ry * earthR, 0, 0, Math.PI * 2);
+        bctx.fill();
+        bctx.restore();
+      });
+      if ('filter' in bctx) bctx.filter = 'none';
+      bctx.restore();
+
+      // Polar ice cap glint near top edge
+      const polar = bctx.createRadialGradient(
+        earthX - earthR * 0.12, earthY - earthR * 0.92, earthR * 0.04,
+        earthX - earthR * 0.12, earthY - earthR * 0.92, earthR * 0.48
+      );
+      polar.addColorStop(0, 'rgba(235, 246, 255, 0.72)');
+      polar.addColorStop(0.55, 'rgba(202, 228, 250, 0.26)');
+      polar.addColorStop(1, 'rgba(202, 228, 250, 0)');
+      bctx.fillStyle = polar;
+      bctx.fillRect(earthX - earthR, earthY - earthR, earthR * 2, earthR * 2);
+
+      // Swirling bright cloud decks & storm bands (softly blurred for realistic atmospheric wisps)
+      bctx.save();
+      if ('filter' in bctx) bctx.filter = 'blur(4.5px)';
+      for (let i = 0; i < 34; i++) {
+        const cx = earthX - earthR * 0.88 + rand() * earthR * 1.48;
+        const cy = earthY - earthR * 0.84 + rand() * earthR * 1.56;
+        const cw = earthR * (0.16 + rand() * 0.36);
+        const ch = earthR * (0.028 + rand() * 0.068);
+        const distLit = Math.hypot(cx - (earthX - earthR * 0.48), cy - (earthY - earthR * 0.4)) / (earthR * 1.5);
+        const alpha = Math.max(0.05, (1 - distLit * 0.72) * (0.18 + rand() * 0.28));
+        bctx.fillStyle = `rgba(242, 248, 255, ${alpha.toFixed(3)})`;
+        bctx.save();
+        bctx.translate(cx, cy);
+        bctx.rotate(-0.32 + (rand() - 0.5) * 0.24);
+        bctx.beginPath();
+        bctx.ellipse(0, 0, cw, ch, 0, 0, Math.PI * 2);
+        bctx.fill();
+        bctx.restore();
+      }
+      if ('filter' in bctx) bctx.filter = 'none';
+      bctx.restore();
+
+      // Linear solar terminator shadow (guarantees razor-clean realistic crescent with zero radial inversion!)
+      bctx.save();
+      const term = bctx.createLinearGradient(
+        earthX - earthR * 0.78, earthY - earthR * 0.58,
+        earthX + earthR * 0.76, earthY + earthR * 0.56
+      );
+      term.addColorStop(0, 'rgba(1, 5, 14, 0)');
+      term.addColorStop(0.42, 'rgba(1, 5, 14, 0.06)');
+      term.addColorStop(0.58, 'rgba(2, 8, 20, 0.42)');
+      term.addColorStop(0.72, 'rgba(2, 5, 14, 0.86)');
+      term.addColorStop(1, 'rgba(1, 3, 9, 0.96)');
+      bctx.fillStyle = term;
+      bctx.fillRect(earthX - earthR, earthY - earthR, earthR * 2, earthR * 2);
+      bctx.restore();
+
+      // Subtle golden metropolitan city-light arcs on the dark right hemisphere
+      for (let i = 0; i < 22; i++) {
+        const px = earthX + earthR * (0.18 + rand() * 0.54);
+        const py = earthY + earthR * (-0.28 + rand() * 0.76);
+        bctx.fillStyle = `rgba(255, 204, 122, ${(0.14 + rand() * 0.34).toFixed(2)})`;
+        bctx.fillRect(px, py, 1.4 + (rand() > 0.7 ? 1 : 0), 1.2);
+      }
+
+      // Crisp sunlit blue atmospheric limb rim (concentric strictly nested circles!)
+      const rim = bctx.createRadialGradient(
+        earthX, earthY, earthR * 0.86,
+        earthX, earthY, earthR
+      );
+      rim.addColorStop(0, 'rgba(116, 194, 255, 0)');
+      rim.addColorStop(0.65, 'rgba(128, 204, 255, 0.24)');
+      rim.addColorStop(1, 'rgba(202, 236, 255, 0.78)');
+      bctx.fillStyle = rim;
+      bctx.fillRect(earthX - earthR, earthY - earthR, earthR * 2, earthR * 2);
+
+      // Soft bright crescent edge highlight along the sunlit upper-left limb
+      bctx.strokeStyle = 'rgba(218, 240, 255, 0.72)';
+      bctx.lineWidth = 2.2;
+      bctx.beginPath();
+      bctx.arc(earthX, earthY, earthR - 1, Math.PI * 0.78, Math.PI * 1.72);
+      bctx.stroke();
+
+      bctx.restore();
+
+      // Subtle distant ring-like orbital station arc (very faint realistic glint)
+      bctx.save();
+      bctx.strokeStyle = 'rgba(200, 224, 248, 0.16)';
+      bctx.lineWidth = 1;
+      bctx.beginPath();
+      bctx.arc(earthX + earthR * 0.9, earthY - earthR * 0.45, earthR * 1.35, 0.58, 1.38);
+      bctx.stroke();
+      bctx.restore();
+
+      // 3. Interstellar Skyscrapers (Multi-Layer Parallax Baked for Sharpness + Live Beacons)
+      farTowers = [];
+      midTowers = [];
+      sideMonoliths = [];
+      elevatorCars = [];
+      searchlights = [];
+
+      // Far silhouette megastructures rising into deep space
+      let fx = -20;
+      while (fx < W + 40) {
+        const w = 28 + rand() * 58;
+        const centerFactor = 1 - Math.abs((fx + w / 2) / W - 0.5) * 1.5;
+        const h = (H * 0.18) + rand() * (H * (0.28 + Math.max(0, 1 - centerFactor) * 0.2));
+        farTowers.push({
+          x: fx,
+          w,
+          h,
+          style: Math.floor(rand() * 4), // 0: tapered, 1: step crown, 2: slanted glass spire, 3: twin pylon
+          antenna: rand() > 0.38,
+          antH: 18 + rand() * 46,
+          seed: Math.floor(rand() * 1e6),
+          beaconPhase: rand() * Math.PI * 2
+        });
+        fx += w + 8 + rand() * 34;
+      }
+
+      // Midground monumental orbital towers with cantilevered bays & skybridges
+      const midCount = Math.max(7, Math.round(W / 150));
+      for (let i = 0; i < midCount; i++) {
+        const slot = W / midCount;
+        const edgeBoost = (i === 0 || i === midCount - 1) ? 1.55 : (i === 1 || i === midCount - 2) ? 1.2 : 0.86;
+        const w = Math.max(36, Math.min(96, (44 + rand() * 46) * (W < 640 ? 0.78 : 1)));
+        const h = (H * (0.19 + rand() * 0.24)) * edgeBoost;
+        const x = i * slot + (rand() - 0.3) * (slot * 0.42);
+        midTowers.push({
+          x,
+          w,
+          h: Math.min(H * 0.69, h),
+          style: Math.floor(rand() * 4),
+          antenna: rand() > 0.25,
+          antH: 22 + rand() * 62,
+          seed: Math.floor(rand() * 1e6),
+          beaconPhase: rand() * Math.PI * 2,
+          hasSkybridge: i < midCount - 1 && rand() > 0.56,
+          hasElevator: rand() > 0.35
+        });
+      }
+      midTowers.sort((a, b) => a.x - b.x);
+
+      // Build flanking foreground-edge monumental skyscrapers to frame interstellar scale
+      sideMonoliths.push({
+        x: -Math.max(12, W * 0.015),
+        w: Math.max(34, Math.min(72, W * 0.068)),
+        h: Math.min(groundY - 40, H * 0.62),
+        side: 'left',
+        seed: 71122
+      });
+      sideMonoliths.push({
+        x: W - Math.max(22, Math.min(58, W * 0.052)),
+        w: Math.max(36, Math.min(78, W * 0.072)),
+        h: Math.min(groundY - 30, H * 0.68),
+        side: 'right',
+        seed: 93841
+      });
+
+      // Render City Canvas
+      cityCanvas.width = Math.round(W * DPR);
+      cityCanvas.height = Math.round(H * DPR);
+      const cctx = cityCanvas.getContext('2d');
+      cctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      // Distant jagged lunar mountain ridge behind far towers
+      cctx.beginPath();
+      cctx.moveTo(0, groundY + 4);
+      const mSteps = 26;
+      for (let i = 0; i <= mSteps; i++) {
+        const mx = (i / mSteps) * W;
+        const my = groundY - 22 - Math.abs(Math.sin(i * 0.72 + 1.1)) * 38 - rand() * 20;
+        cctx.lineTo(mx, my);
+      }
+      cctx.lineTo(W, groundY + 4);
+      cctx.closePath();
+      const ridgeGrad = cctx.createLinearGradient(0, groundY - 82, 0, groundY);
+      ridgeGrad.addColorStop(0, '#121c2c');
+      ridgeGrad.addColorStop(1, '#090f1a');
+      cctx.fillStyle = ridgeGrad;
+      cctx.fill();
+
+      // Draw far towers
+      farTowers.forEach(t => drawSkyscraper(cctx, t, groundY, 'far'));
+
+      // Soft horizon atmospheric haze separating far & mid skyscrapers
+      const haze = cctx.createLinearGradient(0, groundY - H * 0.3, 0, groundY + 12);
+      haze.addColorStop(0, 'rgba(18, 32, 54, 0)');
+      haze.addColorStop(0.65, 'rgba(26, 42, 66, 0.24)');
+      haze.addColorStop(1, 'rgba(42, 62, 88, 0.44)');
+      cctx.fillStyle = haze;
+      cctx.fillRect(0, groundY - H * 0.3, W, H * 0.3 + 12);
+
+      // Skybridges connecting adjacent mid towers
+      for (let i = 0; i < midTowers.length - 1; i++) {
+        const a = midTowers[i];
+        const b = midTowers[i + 1];
+        if (!a.hasSkybridge) continue;
+        const gap = b.x - (a.x + a.w);
+        if (gap < 14 || gap > 180) continue;
+        const bridgeY = groundY - Math.min(a.h, b.h) * (0.48 + (i % 2) * 0.18);
+        cctx.fillStyle = '#0c1421';
+        cctx.fillRect(a.x + a.w - 2, bridgeY, gap + 4, 8);
+        cctx.fillStyle = 'rgba(150, 194, 232, 0.35)';
+        cctx.fillRect(a.x + a.w, bridgeY, gap, 1);
+        // Tiny skybridge transit window lights
+        for (let lx = a.x + a.w + 5; lx < b.x - 4; lx += 8) {
+          cctx.fillStyle = 'rgba(244, 224, 184, 0.45)';
+          cctx.fillRect(lx, bridgeY + 3, 3, 2);
+        }
+      }
+
+      // Draw mid towers + register animated elevator light streaks & searchlights
+      midTowers.forEach(t => {
+        drawSkyscraper(cctx, t, groundY, 'mid');
+        if (t.hasElevator) {
+          elevatorCars.push({
+            x: t.x + t.w * (0.28 + mulberry32(t.seed + 9)() * 0.44),
+            minY: groundY - t.h + 24,
+            maxY: groundY - 22,
+            y: groundY - 30 - rand() * Math.max(20, t.h - 60),
+            speed: (22 + rand() * 34) * (rand() > 0.5 ? 1 : -1)
+          });
+        }
+      });
+
+      // Quiet sweeping orbital searchlights from two tall towers
+      if (midTowers.length >= 2) {
+        searchlights.push({
+          x: midTowers[1].x + midTowers[1].w * 0.5,
+          y: groundY - midTowers[1].h,
+          baseAngle: -Math.PI * 0.44,
+          amp: 0.28,
+          speed: 0.26,
+          phase: 0.4,
+          len: H * 0.55
+        });
+        const idxR = Math.max(0, midTowers.length - 2);
+        searchlights.push({
+          x: midTowers[idxR].x + midTowers[idxR].w * 0.5,
+          y: groundY - midTowers[idxR].h,
+          baseAngle: -Math.PI * 0.56,
+          amp: 0.24,
+          speed: 0.21,
+          phase: 2.3,
+          len: H * 0.52
+        });
+      }
+
+      // Framing edge monoliths
+      sideMonoliths.forEach(m => {
+        drawSkyscraper(cctx, {
+          x: m.x, w: m.w, h: m.h, style: 2, antenna: true, antH: 38, seed: m.seed
+        }, groundY + 10, 'edge');
+      });
+
+      // 4. Realistic Lunar Surface & Orbital Promenade Terrain
+      terrainCanvas.width = Math.round(W * DPR);
+      terrainCanvas.height = Math.round(H * DPR);
+      const tctx = terrainCanvas.getContext('2d');
+      tctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+      const soilGrad = tctx.createLinearGradient(0, groundY - 4, 0, H);
+      soilGrad.addColorStop(0, '#5a6474');   // Earthshine-lit horizon ridge
+      soilGrad.addColorStop(0.05, '#3b424f');
+      soilGrad.addColorStop(0.28, '#232833');
+      soilGrad.addColorStop(0.7, '#14171f');
+      soilGrad.addColorStop(1, '#0b0d12');
+      tctx.fillStyle = soilGrad;
+      tctx.fillRect(0, groundY, W, H - groundY);
+
+      // Subtle horizon rim light along the lunar deck edge
+      const edgeGlow = tctx.createLinearGradient(0, groundY - 1, 0, groundY + 10);
+      edgeGlow.addColorStop(0, 'rgba(182, 210, 238, 0.55)');
+      edgeGlow.addColorStop(0.35, 'rgba(128, 152, 180, 0.16)');
+      edgeGlow.addColorStop(1, 'rgba(0,0,0,0)');
+      tctx.fillStyle = edgeGlow;
+      tctx.fillRect(0, groundY - 1, W, 11);
+
+      // 3D directional lunar craters in perspective (spaced to prevent muddy overlap)
+      const placedCraters = [];
+      for (let attempt = 0; attempt < 90 && placedCraters.length < 13; attempt++) {
+        const rx = 20 + rand() * 44;
+        const ry = rx * (0.2 + rand() * 0.08);
+        const cx = rx * 0.6 + rand() * (W - rx * 1.2);
+        const cy = groundY + 24 + Math.pow(rand(), 0.85) * (H - groundY - 40);
+        let tooClose = false;
+        for (let j = 0; j < placedCraters.length; j++) {
+          const o = placedCraters[j];
+          const dx = (cx - o.cx) / (rx + o.rx);
+          const dy = (cy - o.cy) / (ry + o.ry);
+          if (dx * dx + dy * dy < 0.92) { tooClose = true; break; }
+        }
+        if (tooClose) continue;
+        placedCraters.push({ cx, cy, rx, ry });
+
+        // Soft bright outer ejecta apron
+        const apron = tctx.createRadialGradient(cx, cy, rx * 0.4, cx, cy, rx * 1.28);
+        apron.addColorStop(0, 'rgba(130, 146, 168, 0.14)');
+        apron.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        tctx.fillStyle = apron;
+        tctx.beginPath();
+        tctx.ellipse(cx, cy, rx * 1.28, ry * 1.38, 0, 0, Math.PI * 2);
+        tctx.fill();
+
+        // Recessed bowl with realistic shadow on upper-left wall, Earthshine light on lower-right wall
+        tctx.save();
+        tctx.beginPath();
+        tctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        tctx.clip();
+        const bowl = tctx.createLinearGradient(cx - rx * 0.7, cy - ry, cx + rx * 0.7, cy + ry);
+        bowl.addColorStop(0, '#090c12');
+        bowl.addColorStop(0.42, '#141922');
+        bowl.addColorStop(0.8, '#2b3340');
+        bowl.addColorStop(1, '#475365');
+        tctx.fillStyle = bowl;
+        tctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+
+        // Deep crescent shadow inside the upper-left crater wall
+        tctx.fillStyle = 'rgba(2, 4, 8, 0.62)';
+        tctx.beginPath();
+        tctx.ellipse(cx - rx * 0.14, cy - ry * 0.24, rx * 0.95, ry * 0.85, 0, 0, Math.PI * 2);
+        tctx.fill();
+        tctx.restore();
+
+        // Subtle sunlit outer lower-right & top-left rim highlights
+        tctx.strokeStyle = 'rgba(176, 198, 224, 0.24)';
+        tctx.lineWidth = 1.2;
+        tctx.beginPath();
+        tctx.ellipse(cx, cy, rx + 0.5, ry + 0.5, 0, Math.PI * 1.05, Math.PI * 1.88);
+        tctx.stroke();
+        tctx.strokeStyle = 'rgba(8, 12, 18, 0.55)';
+        tctx.lineWidth = 1.4;
+        tctx.beginPath();
+        tctx.ellipse(cx, cy, rx + 0.8, ry + 0.8, 0, Math.PI * 0.1, Math.PI * 0.85);
+        tctx.stroke();
+      }
+
+      // Fine regolith texture grain
+      for (let i = 0; i < Math.min(2800, W * 2.2); i++) {
+        const gx = rand() * W;
+        const gy = groundY + 1 + rand() * (H - groundY);
+        const lum = rand() > 0.5 ? 'rgba(220,232,246,' : 'rgba(4,6,10,';
+        tctx.fillStyle = lum + (0.04 + rand() * 0.12).toFixed(2) + ')';
+        const s = 1 + (rand() > 0.86 ? 1.5 : 0);
+        tctx.fillRect(gx, gy, s, s * 0.8);
+      }
+
+      // Subtle architectural metallic landing-pad promenade deck strip on foreground horizon
+      const deckH = 12;
+      const deckX = W * 0.08;
+      const deckW = W * 0.84;
+      // Soft drop shadow beneath elevated steel promenade
+      tctx.fillStyle = 'rgba(2, 4, 8, 0.58)';
+      tctx.fillRect(deckX, groundY + deckH - 2, deckW, 5);
+      // Deck slab body with vertical bevel shading
+      const deckGrad = tctx.createLinearGradient(0, groundY - 2, 0, groundY + deckH);
+      deckGrad.addColorStop(0, '#2a3547');
+      deckGrad.addColorStop(0.35, '#19212f');
+      deckGrad.addColorStop(1, '#0d121b');
+      tctx.fillStyle = deckGrad;
+      tctx.fillRect(deckX, groundY - 2, deckW, deckH);
+      tctx.fillStyle = 'rgba(190, 218, 246, 0.36)';
+      tctx.fillRect(deckX, groundY - 2, deckW, 1.3);
+      // Deck seams, structural anchor struts & faint amber runway guide markers
+      const segs = Math.max(8, Math.round(W / 92));
+      for (let i = 0; i <= segs; i++) {
+        const sx = deckX + (i / segs) * deckW;
+        tctx.fillStyle = 'rgba(6, 10, 16, 0.78)';
+        tctx.fillRect(sx, groundY - 2, 1.5, deckH);
+        if (i % 2 === 0 && i > 0 && i < segs) {
+          tctx.fillStyle = '#18202c';
+          tctx.fillRect(sx - 5, groundY + deckH - 2, 10, 6);
+          tctx.fillStyle = 'rgba(160, 188, 220, 0.22)';
+          tctx.fillRect(sx - 5, groundY + deckH - 2, 10, 1);
+        }
+        if (i < segs) {
+          const lx = sx + deckW / segs * 0.5;
+          tctx.fillStyle = 'rgba(245, 184, 96, 0.58)';
+          tctx.fillRect(lx - 4, groundY + 4, 8, 2);
+          tctx.fillStyle = 'rgba(245, 184, 96, 0.14)';
+          tctx.beginPath();
+          tctx.arc(lx, groundY + 5, 10, 0, Math.PI * 2);
+          tctx.fill();
+        }
+      }
+
+      // Small scattered lunar boulders along the foreground rim
+      for (let i = 0; i < 14; i++) {
+        const bx = rand() * W;
+        const by = groundY + 24 + rand() * (H - groundY - 34);
+        const br = 3 + rand() * 8;
+        // Ground shadow pointing right-down (away from Earthshine top-left)
+        tctx.fillStyle = 'rgba(2, 4, 8, 0.65)';
+        tctx.beginPath();
+        tctx.ellipse(bx + br * 0.7, by + br * 0.25, br * 1.4, br * 0.45, 0, 0, Math.PI * 2);
+        tctx.fill();
+        // Rock body
+        tctx.fillStyle = '#3c4350';
+        tctx.beginPath();
+        tctx.moveTo(bx - br, by + br * 0.2);
+        tctx.lineTo(bx - br * 0.55, by - br * 0.65);
+        tctx.lineTo(bx + br * 0.4, by - br * 0.5);
+        tctx.lineTo(bx + br, by + br * 0.18);
+        tctx.closePath();
+        tctx.fill();
+        // Rim lit facet
+        tctx.fillStyle = 'rgba(182, 204, 228, 0.28)';
+        tctx.beginPath();
+        tctx.moveTo(bx - br, by + br * 0.2);
+        tctx.lineTo(bx - br * 0.55, by - br * 0.65);
+        tctx.lineTo(bx + br * 0.1, by - br * 0.55);
+        tctx.lineTo(bx - br * 0.25, by + br * 0.1);
+        tctx.closePath();
+        tctx.fill();
+      }
+    }
+
+    function drawSkyscraper(c, t, baseY, layer) {
+      const r = mulberry32(t.seed);
+      const x = t.x;
+      const w = t.w;
+      const h = t.h;
+      const topY = baseY - h;
+
+      // Body gradient tailored by depth layer
+      const grad = c.createLinearGradient(x, topY, x + w, topY);
+      if (layer === 'far') {
+        grad.addColorStop(0, '#182436');
+        grad.addColorStop(0.35, '#0f1826');
+        grad.addColorStop(1, '#080e18');
+      } else if (layer === 'mid') {
+        grad.addColorStop(0, '#1d2b40');
+        grad.addColorStop(0.28, '#101a2a');
+        grad.addColorStop(0.85, '#070c16');
+        grad.addColorStop(1, '#04070e');
+      } else {
+        grad.addColorStop(0, '#151e2c');
+        grad.addColorStop(0.5, '#090f1a');
+        grad.addColorStop(1, '#03060b');
+      }
+
+      c.save();
+      // Architectural crown silhouettes
+      c.beginPath();
+      if (t.style === 0) {
+        // Tapered monolith
+        c.moveTo(x, baseY);
+        c.lineTo(x + w * 0.08, topY + 26);
+        c.lineTo(x + w * 0.26, topY);
+        c.lineTo(x + w * 0.74, topY);
+        c.lineTo(x + w * 0.92, topY + 26);
+        c.lineTo(x + w, baseY);
+      } else if (t.style === 1) {
+        // Stepped brutalist ziggurat tower
+        c.moveTo(x, baseY);
+        c.lineTo(x, topY + 34);
+        c.lineTo(x + w * 0.16, topY + 34);
+        c.lineTo(x + w * 0.16, topY + 12);
+        c.lineTo(x + w * 0.34, topY + 12);
+        c.lineTo(x + w * 0.34, topY);
+        c.lineTo(x + w * 0.66, topY);
+        c.lineTo(x + w * 0.66, topY + 12);
+        c.lineTo(x + w * 0.84, topY + 12);
+        c.lineTo(x + w * 0.84, topY + 34);
+        c.lineTo(x + w, topY + 34);
+        c.lineTo(x + w, baseY);
+      } else if (t.style === 2) {
+        // Slanted glass interstellar spire
+        const highLeft = r() > 0.45;
+        c.moveTo(x, baseY);
+        c.lineTo(x, highLeft ? topY : topY + Math.min(48, h * 0.2));
+        c.lineTo(x + w, highLeft ? topY + Math.min(48, h * 0.2) : topY);
+        c.lineTo(x + w, baseY);
+      } else {
+        // Twin buttress tower
+        c.moveTo(x, baseY);
+        c.lineTo(x, topY);
+        c.lineTo(x + w * 0.34, topY);
+        c.lineTo(x + w * 0.38, topY + 18);
+        c.lineTo(x + w * 0.62, topY + 18);
+        c.lineTo(x + w * 0.66, topY);
+        c.lineTo(x + w, topY);
+        c.lineTo(x + w, baseY);
+      }
+      c.closePath();
+      c.fillStyle = grad;
+      c.fill();
+      c.clip();
+
+      // Subtle vertical curtain-wall mullions
+      const colW = layer === 'far' ? 8 : 7;
+      c.fillStyle = layer === 'far' ? 'rgba(130, 168, 212, 0.045)' : 'rgba(148, 188, 232, 0.065)';
+      for (let mx = x + 4; mx < x + w; mx += colW) {
+        c.fillRect(mx, topY, 1, h);
+      }
+
+      // Recessed mechanical dark floors
+      const bandGap = layer === 'far' ? 48 : 38;
+      for (let my = topY + 26; my < baseY - 10; my += bandGap) {
+        if (r() > 0.35) {
+          c.fillStyle = 'rgba(2, 5, 10, 0.55)';
+          c.fillRect(x, my, w, 5);
+          c.fillStyle = 'rgba(132, 174, 218, 0.14)';
+          c.fillRect(x, my + 5, w, 1);
+        }
+      }
+
+      // Realistic habitat / office illuminated windows
+      const winStepX = layer === 'far' ? 6 : 6.5;
+      const winStepY = layer === 'far' ? 7 : 7.5;
+      const litChance = layer === 'far' ? 0.16 : layer === 'mid' ? 0.24 : 0.22;
+      for (let wy = topY + 14; wy < baseY - 16; wy += winStepY) {
+        const floorActive = r() > 0.22;
+        if (!floorActive) continue;
+        // Occasional horizontal illuminated executive band
+        const strip = r() > 0.94;
+        for (let wx = x + 5; wx < x + w - 6; wx += winStepX) {
+          if (strip || r() < litChance) {
+            const warm = r() > 0.36;
+            const alpha = (layer === 'far' ? 0.22 : 0.48) * (0.45 + r() * 0.55);
+            c.fillStyle = warm
+              ? `rgba(248, 222, 174, ${alpha.toFixed(2)})`
+              : `rgba(182, 218, 248, ${alpha.toFixed(2)})`;
+            c.fillRect(wx, wy, layer === 'far' ? 2.5 : 3.2, layer === 'far' ? 1.8 : 2.3);
+          }
+        }
+      }
+
+      // Crisp left Earthshine rim light edge inside silhouette
+      const rimCol = layer === 'far' ? 'rgba(156, 198, 242, 0.26)' : 'rgba(184, 218, 252, 0.42)';
+      c.fillStyle = rimCol;
+      c.fillRect(x, topY, layer === 'edge' ? 2 : 1.3, h);
+
+      c.restore();
+
+      // Spire antenna & rooftop collar
+      if (t.antenna) {
+        const ax = x + w * 0.5;
+        c.strokeStyle = layer === 'far' ? 'rgba(130, 160, 196, 0.35)' : 'rgba(170, 202, 234, 0.5)';
+        c.lineWidth = layer === 'edge' ? 1.8 : 1.1;
+        c.beginPath();
+        c.moveTo(ax, topY + (t.style === 3 ? 18 : 2));
+        c.lineTo(ax, topY - t.antH);
+        c.stroke();
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Game State
+    // ---------------------------------------------------------
+    let mode = 'title'; // 'title' | 'playing' | 'paused' | 'gameover'
+    let elapsed = 0;
+    let score = 0;
+    let bestScore = parseInt(localStorage.getItem(STORAGE_KEY) || '0', 10) || 0;
+    let dodgedCount = 0;
+    let closeCallCount = 0;
+    let combo = 0;
+    let comboTimer = 0;
+    let wave = 1;
+    let lastWave = 1;
+    let waveBannerTimer = 0;
+    let hitstopTimer = 0;
+    let shakePower = 0;
+    let spawnTimer = 0.6;
+    let bgMeteorTimer = 0.8;
+    let showerActive = false;
+    let showerTimer = 0;
+    let damageFlashAlpha = 0;
+    let globalTime = 0;
+
+    let player = null;
+    let meteors = [];
+    let particles = [];
+    let shockwaves = [];
+    let floatingTexts = [];
+    let afterimages = [];
+
+    const keys = { left: false, right: false, jump: false, dash: false };
+    let jumpBuffered = 0;
+    let dashBuffered = 0;
+
+    function createPlayer() {
+      return {
+        x: W * 0.5,
+        y: groundY,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        onGround: true,
+        coyoteTime: 0,
+        hits: 0,             // 0..3; 3 = lose
+        invuln: 0,
+        dashTimer: 0,
+        dashCooldown: 0,
+        dashDir: 1,
+        walkPhase: 0,
+        breathePhase: 0,
+        dustTimer: 0,
+        tumbleAngle: 0,
+        tumbleVel: 0,
+        dead: false,
+        visorCrackLevel: 0
+      };
+    }
+
+    // ---------------------------------------------------------
+    // UI Helpers
+    // ---------------------------------------------------------
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function updateHullUI(brokenIndex = -1) {
+      const remaining = MAX_HITS - player.hits;
+      hullText.textContent = `${remaining}/${MAX_HITS}`;
+      pips.forEach((pip, idx) => {
+        pip.classList.remove('alive', 'warn', 'crit', 'broken', 'flash-break');
+        if (idx < remaining) {
+          pip.classList.add('alive');
+          if (remaining === 2) pip.classList.add('warn');
+          else if (remaining === 1) pip.classList.add('crit');
+        } else {
+          pip.classList.add('broken');
+          if (idx === brokenIndex) {
+            void pip.offsetWidth;
+            pip.classList.add('flash-break');
+          }
+        }
+      });
+      criticalPulse.classList.toggle('active', mode === 'playing' && remaining === 1);
+    }
+
+    function updateHud() {
+      hudTime.textContent = formatTime(elapsed);
+      hudWave.textContent = `WAVE ${String(wave).padStart(2, '0')}`;
+      hudScore.textContent = Math.floor(score).toLocaleString();
+      hudBest.textContent = `BEST ${Math.max(bestScore, Math.floor(score)).toLocaleString()}`;
+
+      if (combo > 1 && comboTimer > 0) {
+        hudCombo.textContent = `驚險擦身 ×${combo}`;
+        hudCombo.classList.add('active');
+      } else {
+        hudCombo.classList.remove('active');
+      }
+
+      const ratio = 1 - Math.max(0, player.dashCooldown / DASH_COOLDOWN);
+      dashFill.style.width = `${Math.round(ratio * 100)}%`;
+      if (ratio >= 0.999) {
+        dashState.textContent = 'READY';
+        dashState.style.color = '#eef6ff';
+        dashFill.style.opacity = '1';
+      } else {
+        dashState.textContent = `${player.dashCooldown.toFixed(1)}s`;
+        dashState.style.color = 'rgba(200,218,236,0.58)';
+        dashFill.style.opacity = '0.55';
+      }
+    }
+
+    function showWaveBanner(sub, title) {
+      waveBannerSub.textContent = sub;
+      waveBannerTitle.textContent = title;
+      waveBanner.classList.add('show');
+      waveBannerTimer = 2.6;
+    }
+
+    // ---------------------------------------------------------
+    // Spawning Meteors & Atmospheric Background Activity
+    // ---------------------------------------------------------
+    function spawnBgMeteor() {
+      const fromRight = Math.random() > 0.35;
+      const sx = fromRight ? Math.random() * W * 1.15 : Math.random() * W * 0.7;
+      const sy = -20 - Math.random() * 40;
+      const angle = fromRight ? (Math.PI * 0.64 + Math.random() * 0.14) : (Math.PI * 0.28 + Math.random() * 0.12);
+      const speed = 260 + Math.random() * 340;
+      bgMeteors.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        len: 46 + Math.random() * 110,
+        life: 0,
+        maxLife: 0.7 + Math.random() * 1.2,
+        alpha: 0.22 + Math.random() * 0.35,
+        width: 0.9 + Math.random() * 1.4
+      });
+    }
+
+    function buildRockVertices(r, seed) {
+      const rand = mulberry32(seed);
+      const n = 9;
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const rad = r * (0.76 + rand() * 0.36);
+        pts.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad });
+      }
+      return pts;
+    }
+
+    function spawnMeteor(forceTargetNear = false) {
+      const margin = playerMargin() * 0.85;
+      let targetX;
+      if (forceTargetNear && player) {
+        const spread = Math.max(95, Math.min(200, W * 0.16));
+        targetX = player.x + (Math.random() * 2 - 1) * spread;
+        targetX = Math.max(margin, Math.min(W - margin, targetX));
+      } else {
+        targetX = margin + Math.random() * (W - margin * 2);
+      }
+
+      // Meteor class weighted by current wave
+      const roll = Math.random();
+      const heavyChance = wave >= 2 ? Math.min(0.28, 0.08 + wave * 0.032) : 0.06;
+      const shardChance = 0.36;
+      let kind = 'normal';
+      if (roll < heavyChance) kind = 'heavy';
+      else if (roll < heavyChance + shardChance) kind = 'shard';
+
+      const radius = kind === 'heavy' ? 23 + Math.random() * 7 : kind === 'normal' ? 12 + Math.random() * 5 : 6.5 + Math.random() * 2.5;
+      const slant = (Math.random() * 2 - 1) * (kind === 'heavy' ? 0.18 : 0.36); // Natural slight diagonal angle
+      const speedBase = kind === 'heavy' ? 315 : kind === 'normal' ? 430 : 570;
+      const waveScale = Math.min(1.62, 1 + (wave - 1) * 0.085);
+      const speed = speedBase * waveScale * (0.94 + Math.random() * 0.14);
+      const telegraph = kind === 'heavy' ? 0.72 : kind === 'normal' ? 0.42 : 0.28;
+
+      const travelDist = groundY + 180;
+      const startX = targetX - Math.sin(slant) * travelDist;
+      const startY = groundY - Math.cos(slant) * travelDist;
+
+      const dirX = Math.sin(slant);
+      const dirY = Math.cos(slant);
+
+      meteors.push({
+        kind,
+        x: startX,
+        y: startY,
+        startX,
+        startY,
+        targetX,
+        targetY: groundY,
+        dirX,
+        dirY,
+        vx: dirX * speed,
+        vy: dirY * speed,
+        speed,
+        r: radius,
+        telegraph,
+        active: false,
+        rot: Math.random() * Math.PI * 2,
+        rotVel: (Math.random() * 2 - 1) * (kind === 'heavy' ? 1.8 : 4.2),
+        verts: buildRockVertices(radius, Math.floor(Math.random() * 1e6)),
+        trail: [],
+        nearMissed: false,
+        emberTimer: 0,
+        minDistToPlayer: Infinity
+      });
+
+      if (kind === 'heavy') audio.playMeteorEntry(true);
+    }
+
+    function spawnParticles(x, y, count, opts) {
+      for (let i = 0; i < count; i++) {
+        const a = opts.angle !== undefined
+          ? opts.angle + (Math.random() - 0.5) * (opts.spread || Math.PI)
+          : Math.random() * Math.PI * 2;
+        const spd = (opts.minSpd || 40) + Math.random() * ((opts.maxSpd || 180) - (opts.minSpd || 40));
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd + (opts.vyBias || 0),
+          life: 0,
+          maxLife: (opts.minLife || 0.25) + Math.random() * ((opts.maxLife || 0.8) - (opts.minLife || 0.25)),
+          r: (opts.minR || 1.2) + Math.random() * ((opts.maxR || 3.4) - (opts.minR || 1.2)),
+          color: opts.colors[Math.floor(Math.random() * opts.colors.length)],
+          gravity: opts.gravity !== undefined ? opts.gravity : 240,
+          drag: opts.drag !== undefined ? opts.drag : 1.2,
+          fade: opts.fade !== undefined ? opts.fade : true
+        });
+      }
+    }
+
+    function addFloatingText(x, y, text, color) {
+      floatingTexts.push({ x, y, text, color, life: 0, maxLife: 0.95 });
+    }
+
+    // ---------------------------------------------------------
+    // Control Handling
+    // ---------------------------------------------------------
+    function setKey(code, pressed) {
+      if (code === 'ArrowLeft' || code === 'KeyA') keys.left = pressed;
+      if (code === 'ArrowRight' || code === 'KeyD') keys.right = pressed;
+      if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
+        if (pressed && !keys.jump) jumpBuffered = 0.14;
+        keys.jump = pressed;
+      }
+      if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyE' || code === 'KeyK') {
+        if (pressed && !keys.dash) dashBuffered = 0.14;
+        keys.dash = pressed;
+      }
+    }
+
+    window.addEventListener('keydown', e => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (e.code === 'KeyM' && !e.repeat) {
+        audio.init();
+        audio.setMuted(!audio.muted);
+        return;
+      }
+      if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
+        if (mode === 'playing') pauseGame();
+        else if (mode === 'paused') resumeGame();
+        return;
+      }
+      if (e.code === 'Enter' || e.code === 'Space') {
+        if (mode === 'title' && !e.repeat) {
+          startGame();
+          return;
+        }
+        if (mode === 'gameover' && !e.repeat) {
+          startGame();
+          return;
+        }
+      }
+      if (e.code === 'KeyR' && !e.repeat && (mode === 'gameover' || mode === 'paused')) {
+        startGame();
+        return;
+      }
+      setKey(e.code, true);
+    });
+
+    window.addEventListener('keyup', e => setKey(e.code, false));
+    window.addEventListener('blur', () => {
+      keys.left = keys.right = keys.jump = keys.dash = false;
+    });
+
+    // Touch controls setup
+    const isTouchCapable = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    function bindTouch(el, onDown, onUp) {
+      const start = e => { e.preventDefault(); audio.init(); el.classList.add('pressed'); onDown(); };
+      const end = e => { e.preventDefault(); el.classList.remove('pressed'); onUp(); };
+      el.addEventListener('touchstart', start, { passive: false });
+      el.addEventListener('touchend', end, { passive: false });
+      el.addEventListener('touchcancel', end, { passive: false });
+      el.addEventListener('mousedown', start);
+      el.addEventListener('mouseup', end);
+      el.addEventListener('mouseleave', end);
+    }
+    bindTouch(tLeft, () => { keys.left = true; }, () => { keys.left = false; });
+    bindTouch(tRight, () => { keys.right = true; }, () => { keys.right = false; });
+    bindTouch(tJump, () => { keys.jump = true; jumpBuffered = 0.14; }, () => { keys.jump = false; });
+    bindTouch(tDash, () => { keys.dash = true; dashBuffered = 0.14; }, () => { keys.dash = false; });
+
+    function updateTouchVisibility() {
+      const show = (isTouchCapable || W < 640) && mode === 'playing';
+      touchControls.classList.toggle('enabled', show);
+    }
+
+    // Buttons
+    btnStart.addEventListener('click', startGame);
+    btnRetry.addEventListener('click', startGame);
+    btnPauseRestart.addEventListener('click', startGame);
+    btnResume.addEventListener('click', resumeGame);
+    btnHome.addEventListener('click', goHome);
+    btnPause.addEventListener('click', () => { if (mode === 'playing') pauseGame(); });
+    btnMute.addEventListener('click', () => { audio.init(); audio.setMuted(!audio.muted); });
+
+    // ---------------------------------------------------------
+    // State Transitions
+    // ---------------------------------------------------------
+    function startGame() {
+      audio.init();
+      mode = 'playing';
+      elapsed = 0;
+      score = 0;
+      dodgedCount = 0;
+      closeCallCount = 0;
+      combo = 0;
+      comboTimer = 0;
+      wave = 1;
+      lastWave = 1;
+      showerActive = false;
+      showerTimer = 0;
+      hitstopTimer = 0;
+      shakePower = 0;
+      spawnTimer = 0.55;
+      damageFlashAlpha = 0;
+      meteors = [];
+      particles = [];
+      shockwaves = [];
+      floatingTexts = [];
+      afterimages = [];
+      craters = [];
+      player = createPlayer();
+      keys.left = keys.right = keys.jump = keys.dash = false;
+      jumpBuffered = 0;
+      dashBuffered = 0;
+
+      titleScreen.classList.remove('active');
+      pauseScreen.classList.remove('active');
+      gameoverScreen.classList.remove('active');
+      hud.classList.add('visible');
+      updateHullUI(-1);
+      updateHud();
+      updateTouchVisibility();
+      showWaveBanner('MISSION START · 裝甲 3/3', '閃避隕石流星雨');
+    }
+
+    function pauseGame() {
+      mode = 'paused';
+      pauseScreen.classList.add('active');
+      criticalPulse.classList.remove('active');
+      updateTouchVisibility();
+    }
+
+    function resumeGame() {
+      mode = 'playing';
+      pauseScreen.classList.remove('active');
+      updateHullUI(-1);
+      updateTouchVisibility();
+    }
+
+    function goHome() {
+      mode = 'title';
+      pauseScreen.classList.remove('active');
+      gameoverScreen.classList.remove('active');
+      titleScreen.classList.add('active');
+      hud.classList.remove('visible');
+      criticalPulse.classList.remove('active');
+      waveBanner.classList.remove('show');
+      meteors = [];
+      shockwaves = [];
+      floatingTexts = [];
+      afterimages = [];
+      player = createPlayer();
+      updateTouchVisibility();
+    }
+
+    function triggerGameOver() {
+      mode = 'gameover';
+      player.dead = true;
+      player.tumbleVel = -player.facing * 2.4;
+      player.vy = -170;
+      player.onGround = false;
+      criticalPulse.classList.remove('active');
+      updateTouchVisibility();
+
+      const finalScore = Math.floor(score);
+      const isNew = finalScore > bestScore;
+      if (isNew) {
+        bestScore = finalScore;
+        try { localStorage.setItem(STORAGE_KEY, String(bestScore)); } catch {}
+      }
+
+      goTime.textContent = formatTime(elapsed);
+      goScore.textContent = finalScore.toLocaleString();
+      goDodged.textContent = String(dodgedCount);
+      goClose.textContent = String(closeCallCount);
+      newRecordBadge.classList.toggle('show', isNew);
+
+      setTimeout(() => {
+        if (mode === 'gameover') {
+          gameoverScreen.classList.add('active');
+        }
+      }, 650);
+    }
+
+    function applyHit(impactX, impactY) {
+      if (player.invuln > 0 || player.dead) return;
+      player.hits += 1;
+      player.visorCrackLevel = player.hits;
+      player.invuln = INVULN_DURATION;
+      combo = 0;
+      comboTimer = 0;
+      hitstopTimer = 0.065;
+      shakePower = Math.max(shakePower, 18);
+      damageFlashAlpha = 0.85;
+
+      const pushDir = player.x >= impactX ? 1 : -1;
+      player.vx = pushDir * 240;
+      player.vy = -210;
+      player.onGround = false;
+
+      const remaining = MAX_HITS - player.hits;
+      updateHullUI(remaining);
+      audio.playHit(remaining);
+
+      spawnParticles(player.x, player.y - 26, remaining === 0 ? 34 : 20, {
+        minSpd: 90, maxSpd: 320,
+        minLife: 0.35, maxLife: 0.95,
+        minR: 1.4, maxR: 3.6,
+        colors: ['#fff4d8', '#ff9b42', '#ff543c', '#cfe6fa'],
+        gravity: 340
+      });
+
+      if (remaining > 0) {
+        addFloatingText(player.x, player.y - 58, `裝甲受損 (${remaining}/3)`, '#ff8f7c');
+      } else {
+        addFloatingText(player.x, player.y - 62, '裝甲崩潰', '#ff5a52');
+        triggerGameOver();
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Main Simulation Update
+    // ---------------------------------------------------------
+    function update(rawDt) {
+      const dt = Math.min(rawDt, 0.05);
+      globalTime += dt;
+
+      // Always animate sky ambience (even on title/pause? keep alive on title & gameover)
+      if (mode !== 'paused') {
+        elevatorCars.forEach(e => {
+          e.y += e.speed * dt;
+          if (e.y < e.minY) { e.y = e.minY; e.speed = Math.abs(e.speed); }
+          if (e.y > e.maxY) { e.y = e.maxY; e.speed = -Math.abs(e.speed); }
+        });
+
+        bgMeteorTimer -= dt;
+        if (bgMeteorTimer <= 0) {
+          spawnBgMeteor();
+          bgMeteorTimer = showerActive ? 0.14 + Math.random() * 0.25 : 0.75 + Math.random() * 1.45;
+        }
+        for (let i = bgMeteors.length - 1; i >= 0; i--) {
+          const b = bgMeteors[i];
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.life += dt;
+          if (b.life >= b.maxLife || b.y > groundY + 10) bgMeteors.splice(i, 1);
+        }
+      }
+
+      if (mode === 'paused') return;
+
+      // Decay screen flash & camera shake smoothly
+      damageFlashAlpha = Math.max(0, damageFlashAlpha - dt * 2.8);
+      damageFlash.style.opacity = damageFlashAlpha.toFixed(3);
+      shakePower = Math.max(0, shakePower - dt * 36);
+
+      if (waveBannerTimer > 0) {
+        waveBannerTimer -= dt;
+        if (waveBannerTimer <= 0) waveBanner.classList.remove('show');
+      }
+
+      // Cool down craters
+      for (let i = craters.length - 1; i >= 0; i--) {
+        craters[i].life += dt;
+        if (craters[i].life >= craters[i].maxLife) craters.splice(i, 1);
+      }
+
+      // Title screen idle astronaut animation
+      if (mode === 'title') {
+        player.breathePhase += dt * 1.6;
+        player.x = W * 0.5;
+        player.y = groundY;
+        return;
+      }
+
+      // Hitstop freeze frame for juicy impacts
+      if (hitstopTimer > 0) {
+        hitstopTimer -= dt;
+        return;
+      }
+
+      // Update particles & floating texts in both playing & gameover
+      updateParticles(dt);
+      updateShockwaves(dt);
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        floatingTexts[i].life += dt;
+        floatingTexts[i].y -= 36 * dt;
+        if (floatingTexts[i].life >= floatingTexts[i].maxLife) floatingTexts.splice(i, 1);
+      }
+      for (let i = afterimages.length - 1; i >= 0; i--) {
+        afterimages[i].life += dt;
+        if (afterimages[i].life >= afterimages[i].maxLife) afterimages.splice(i, 1);
+      }
+
+      if (mode === 'gameover') {
+        // Gentle low-G tumble after defeat
+        if (!player.onGround) {
+          player.vy += GRAVITY * 0.65 * dt;
+          player.x += player.vx * dt;
+          player.y += player.vy * dt;
+          player.tumbleAngle += player.tumbleVel * dt;
+          const m = playerMargin();
+          player.x = Math.max(m, Math.min(W - m, player.x));
+          if (player.y >= groundY) {
+            player.y = groundY;
+            player.onGround = true;
+            player.vx *= 0.25;
+            spawnParticles(player.x, groundY, 12, {
+              angle: -Math.PI * 0.5, spread: Math.PI * 0.85,
+              minSpd: 30, maxSpd: 95, minLife: 0.4, maxLife: 0.9,
+              minR: 2, maxR: 4.5, colors: ['rgba(155,168,186,0.55)', 'rgba(98,110,126,0.45)'], gravity: 110
+            });
+          }
+        }
+        updateMeteors(dt, true);
+        return;
+      }
+
+      // --- PLAYING STATE ---
+      elapsed += dt;
+      score += dt * (10 + wave * 2.5);
+
+      // Wave progression (every 15 seconds)
+      wave = 1 + Math.floor(elapsed / 15);
+      if (wave !== lastWave) {
+        lastWave = wave;
+        audio.playWaveAlert();
+        if (wave % 2 === 0) {
+          showerActive = true;
+          showerTimer = 7.5;
+          showWaveBanner(`WAVE ${String(wave).padStart(2, '0')} · PEAK SHOWER`, '密集流星雨來襲');
+        } else {
+          showWaveBanner(`WAVE ${String(wave).padStart(2, '0')}`, '流星強度升級');
+        }
+      }
+      if (showerActive) {
+        showerTimer -= dt;
+        if (showerTimer <= 0) showerActive = false;
+      }
+
+      if (comboTimer > 0) {
+        comboTimer -= dt;
+        if (comboTimer <= 0) combo = 0;
+      }
+
+      // Player physics
+      updatePlayer(dt);
+
+      // Meteor spawner
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        const baseInterval = Math.max(0.28, 1.05 - (wave - 1) * 0.088);
+        const interval = showerActive ? baseInterval * 0.6 : baseInterval;
+        spawnTimer = interval * (0.72 + Math.random() * 0.56);
+
+        // Aim ~55% of meteors reasonably near player so dodging stays exciting
+        const aimed = Math.random() < 0.55;
+        spawnMeteor(aimed);
+
+        // Occasional paired meteor on higher waves
+        if ((wave >= 3 && Math.random() < 0.24) || (showerActive && Math.random() < 0.34)) {
+          spawnMeteor(false);
+        }
+      }
+
+      updateMeteors(dt, false);
+      updateHud();
+    }
+
+    function updatePlayer(dt) {
+      const p = player;
+      p.breathePhase += dt * 1.8;
+      if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
+      if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+      if (jumpBuffered > 0) jumpBuffered -= dt;
+      if (dashBuffered > 0) dashBuffered -= dt;
+
+      // Ambient suit spark when critically damaged (1/3 left)
+      if (MAX_HITS - p.hits === 1 && Math.random() < dt * 7) {
+        spawnParticles(p.x - p.facing * 6, p.y - 30, 1, {
+          minSpd: 30, maxSpd: 90, minLife: 0.2, maxLife: 0.45,
+          minR: 1, maxR: 2, colors: ['#ff9c54', '#ffd89c', '#ff5442'], gravity: 200
+        });
+      }
+
+      const inputX = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      if (inputX !== 0 && p.dashTimer <= 0) p.facing = inputX;
+
+      // Trigger RCS Dash
+      if (dashBuffered > 0 && p.dashCooldown <= 0 && p.dashTimer <= 0) {
+        dashBuffered = 0;
+        p.dashTimer = DASH_DURATION;
+        p.dashCooldown = DASH_COOLDOWN;
+        p.dashDir = inputX !== 0 ? inputX : p.facing;
+        p.facing = p.dashDir;
+        p.vx = p.dashDir * DASH_SPEED;
+        p.vy = Math.min(p.vy, -35);
+        audio.playDash();
+        shakePower = Math.max(shakePower, 3.2);
+        // Cold-gas nitrogen burst from backpack
+        spawnParticles(p.x - p.dashDir * 12, p.y - 28, 16, {
+          angle: p.dashDir > 0 ? Math.PI : 0,
+          spread: 0.55,
+          minSpd: 140, maxSpd: 340,
+          minLife: 0.16, maxLife: 0.42,
+          minR: 2, maxR: 5,
+          colors: ['rgba(235,248,255,0.9)', 'rgba(155,212,250,0.68)', 'rgba(255,255,255,0.8)'],
+          gravity: -15, drag: 3.5
+        });
+      }
+
+      if (p.dashTimer > 0) {
+        p.dashTimer -= dt;
+        afterimages.push({
+          x: p.x, y: p.y, facing: p.facing, walkPhase: p.walkPhase,
+          life: 0, maxLife: 0.24
+        });
+        if (Math.random() < 0.75) {
+          spawnParticles(p.x - p.dashDir * 10, p.y - 28, 1, {
+            angle: p.dashDir > 0 ? Math.PI : 0, spread: 0.4,
+            minSpd: 60, maxSpd: 140, minLife: 0.12, maxLife: 0.25,
+            minR: 1.5, maxR: 3.2, colors: ['rgba(180,224,255,0.7)'], gravity: 0
+          });
+        }
+        if (p.dashTimer <= 0) {
+          p.vx *= 0.48;
+        }
+      } else {
+        // Horizontal movement with authentic low-G lunar momentum
+        if (inputX !== 0) {
+          const accel = p.onGround ? MOVE_ACCEL : MOVE_ACCEL * 0.74;
+          p.vx += inputX * accel * dt;
+          p.vx = Math.max(-MOVE_MAX_SPEED, Math.min(MOVE_MAX_SPEED, p.vx));
+        } else {
+          const drag = p.onGround ? GROUND_DRAG : AIR_DRAG;
+          p.vx *= Math.max(0, 1 - drag * dt);
+          if (Math.abs(p.vx) < 4) p.vx = 0;
+        }
+      }
+
+      // Coyote time & buffered jump
+      if (p.onGround) p.coyoteTime = 0.1;
+      else p.coyoteTime = Math.max(0, p.coyoteTime - dt);
+
+      if (jumpBuffered > 0 && p.coyoteTime > 0 && p.dashTimer <= 0) {
+        jumpBuffered = 0;
+        p.coyoteTime = 0;
+        p.vy = JUMP_VEL;
+        p.onGround = false;
+        audio.playJump();
+        spawnParticles(p.x, groundY, 9, {
+          angle: -Math.PI * 0.5, spread: Math.PI * 0.75,
+          minSpd: 30, maxSpd: 110, minLife: 0.3, maxLife: 0.65,
+          minR: 2, maxR: 4.5, colors: ['rgba(170,184,202,0.45)', 'rgba(116,128,146,0.38)'], gravity: 120
+        });
+      }
+
+      // Variable jump height cut when button released early
+      if (!keys.jump && p.vy < -150) {
+        p.vy += GRAVITY * 0.85 * dt;
+      }
+
+      // Apply gravity
+      const prevOnGround = p.onGround;
+      p.vy += GRAVITY * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      // Keep inside promenade bounds
+      const m = playerMargin();
+      if (p.x < m) { p.x = m; p.vx = Math.max(0, p.vx); }
+      if (p.x > W - m) { p.x = W - m; p.vx = Math.min(0, p.vx); }
+
+      // Ground collision
+      if (p.y >= groundY) {
+        p.y = groundY;
+        if (!prevOnGround && p.vy > 110) {
+          spawnParticles(p.x, groundY, 10, {
+            angle: -Math.PI * 0.5, spread: Math.PI * 0.88,
+            minSpd: 28, maxSpd: 95, minLife: 0.3, maxLife: 0.68,
+            minR: 2, maxR: 4.2, colors: ['rgba(176,190,208,0.46)', 'rgba(108,120,138,0.4)'], gravity: 100
+          });
+        }
+        p.vy = 0;
+        p.onGround = true;
+      } else {
+        p.onGround = false;
+      }
+
+      // Walk stride cycle & subtle running dust
+      if (p.onGround && Math.abs(p.vx) > 22) {
+        p.walkPhase += Math.abs(p.vx) * dt * 0.042;
+        p.dustTimer -= dt;
+        if (p.dustTimer <= 0) {
+          p.dustTimer = 0.095;
+          spawnParticles(p.x - p.facing * 6, groundY, 2, {
+            angle: -Math.PI * 0.5 - p.facing * 0.5, spread: 0.5,
+            minSpd: 18, maxSpd: 58, minLife: 0.25, maxLife: 0.55,
+            minR: 1.8, maxR: 3.6, colors: ['rgba(164,178,196,0.36)'], gravity: 90
+          });
+        }
+      }
+    }
+
+    function updateMeteors(dt, passive) {
+      const p = player;
+      // Fair centered torso/helmet collision circle
+      const pHitX = p.x;
+      const pHitY = p.y - 26;
+      const pHitR = 13.5;
+
+      for (let i = meteors.length - 1; i >= 0; i--) {
+        const m = meteors[i];
+
+        if (!m.active) {
+          m.telegraph -= dt;
+          if (m.telegraph <= 0) m.active = true;
+          continue;
+        }
+
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        m.rot += m.rotVel * dt;
+
+        // Trail points
+        m.trail.push({ x: m.x, y: m.y });
+        const maxTrail = m.kind === 'heavy' ? 18 : m.kind === 'normal' ? 13 : 9;
+        if (m.trail.length > maxTrail) m.trail.shift();
+
+        // Trailing ember sparks
+        m.emberTimer -= dt;
+        if (m.emberTimer <= 0) {
+          m.emberTimer = m.kind === 'heavy' ? 0.018 : 0.036;
+          particles.push({
+            x: m.x + (Math.random() - 0.5) * m.r * 0.9,
+            y: m.y + (Math.random() - 0.5) * m.r * 0.9,
+            vx: -m.dirX * (40 + Math.random() * 80) + (Math.random() - 0.5) * 45,
+            vy: -m.dirY * (40 + Math.random() * 80) + (Math.random() - 0.5) * 45,
+            life: 0,
+            maxLife: 0.22 + Math.random() * 0.34,
+            r: 1.1 + Math.random() * (m.kind === 'heavy' ? 2.6 : 1.6),
+            color: Math.random() > 0.35 ? '#ffb052' : '#fff0c8',
+            gravity: 40,
+            drag: 2.2,
+            fade: true
+          });
+        }
+
+        // Player collision & Near-Miss bonus
+        if (!passive && !p.dead) {
+          const dist = Math.hypot(m.x - pHitX, m.y - pHitY);
+          if (dist < m.minDistToPlayer) m.minDistToPlayer = dist;
+          const hitRadius = m.r * 0.72 + pHitR;
+
+          // Dash grants brief graze invulnerability
+          const dashInvuln = p.dashTimer > 0.02;
+          if (dist < hitRadius && !dashInvuln && p.invuln <= 0) {
+            explodeMeteor(m, true);
+            meteors.splice(i, 1);
+            applyHit(m.x, m.y);
+            continue;
+          }
+        }
+
+        // Ground impact
+        if (m.y + m.r * 0.35 >= groundY) {
+          explodeMeteor(m, false);
+
+          if (!passive && !p.dead) {
+            dodgedCount += 1;
+            const nearThreshold = m.r + 62;
+            if (m.minDistToPlayer < nearThreshold) {
+              closeCallCount += 1;
+              combo += 1;
+              comboTimer = 3.2;
+              const bonus = 50 * Math.min(combo, 5);
+              score += bonus;
+              audio.playNearMiss(combo);
+              addFloatingText(p.x, p.y - 62, combo > 1 ? `擦身 +${bonus} ×${combo}` : `驚險擦身 +${bonus}`, '#ffd28a');
+            }
+          }
+          meteors.splice(i, 1);
+        }
+      }
+    }
+
+    function explodeMeteor(m, hitPlayer) {
+      const ix = m.x;
+      const iy = hitPlayer ? m.y : groundY;
+      const dist = Math.abs(ix - player.x);
+      const prox = 1 - Math.min(1, dist / (W * 0.85));
+
+      if (!hitPlayer) {
+        audio.playImpact(m.kind, prox);
+        shakePower = Math.max(shakePower, (m.kind === 'heavy' ? 14 : m.kind === 'normal' ? 6.5 : 2.6) * (0.35 + prox * 0.65));
+
+        // Glowing scorch crater cooling over time
+        craters.push({
+          x: ix,
+          rx: m.kind === 'heavy' ? 32 : m.kind === 'normal' ? 17 : 9,
+          life: 0,
+          maxLife: m.kind === 'heavy' ? 12 : 8
+        });
+        if (craters.length > 18) craters.shift();
+
+        // Surface shockwave dust ring (visual & harmless unless player stands right on a heavy core)
+        shockwaves.push({
+          x: ix,
+          y: groundY,
+          r: m.r * 0.8,
+          maxR: m.kind === 'heavy' ? 132 : m.kind === 'normal' ? 68 : 34,
+          life: 0,
+          maxLife: m.kind === 'heavy' ? 0.58 : 0.36,
+          heavy: m.kind === 'heavy'
+        });
+
+        // Blast sparks + lunar regolith ejecta fan
+        const sparkCount = m.kind === 'heavy' ? 28 : m.kind === 'normal' ? 15 : 8;
+        spawnParticles(ix, iy - 2, sparkCount, {
+          angle: -Math.PI * 0.5, spread: Math.PI * 0.92,
+          minSpd: 90, maxSpd: m.kind === 'heavy' ? 380 : 250,
+          minLife: 0.25, maxLife: 0.72,
+          minR: 1.4, maxR: m.kind === 'heavy' ? 3.8 : 2.5,
+          colors: ['#fff6d8', '#ffad4c', '#e65b28'],
+          gravity: 420
+        });
+        spawnParticles(ix, iy - 1, m.kind === 'heavy' ? 18 : 9, {
+          angle: -Math.PI * 0.5, spread: Math.PI * 0.88,
+          minSpd: 35, maxSpd: m.kind === 'heavy' ? 165 : 105,
+          minLife: 0.55, maxLife: 1.15,
+          minR: 3.5, maxR: m.kind === 'heavy' ? 9.5 : 5.5,
+          colors: ['rgba(148,162,182,0.52)', 'rgba(92,104,122,0.44)', 'rgba(182,194,210,0.34)'],
+          gravity: 110, drag: 1.8
+        });
+      }
+    }
+
+    function updateParticles(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life += dt;
+        if (pt.life >= pt.maxLife) { particles.splice(i, 1); continue; }
+        pt.vx *= Math.max(0, 1 - pt.drag * dt);
+        pt.vy += pt.gravity * dt;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+      }
+    }
+
+    function updateShockwaves(dt) {
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const s = shockwaves[i];
+        s.life += dt;
+        if (s.life >= s.maxLife) { shockwaves.splice(i, 1); continue; }
+        const t = s.life / s.maxLife;
+        s.r = s.maxR * (1 - Math.pow(1 - t, 3));
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Rendering
+    // ---------------------------------------------------------
+    function render() {
+      ctx.save();
+
+      // Directional screen shake
+      if (shakePower > 0.2) {
+        const ox = (Math.random() * 2 - 1) * shakePower;
+        const oy = (Math.random() * 2 - 1) * shakePower;
+        ctx.translate(ox, oy);
+      }
+
+      // 1. Deep space backdrop + Earthrise
+      ctx.drawImage(backdropCanvas, 0, 0, W, H);
+
+      // 2. Twinkling realistic starfield
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        const tw = 0.72 + 0.28 * Math.sin(globalTime * s.twinkleSpeed + s.phase);
+        const a = s.a * tw;
+        ctx.fillStyle = `rgba(${s.color[0]},${s.color[1]},${s.color[2]},${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+        if (s.spike) {
+          ctx.strokeStyle = `rgba(${s.color[0]},${s.color[1]},${s.color[2]},${(a * 0.42).toFixed(3)})`;
+          ctx.lineWidth = 0.8;
+          const sl = s.r * 4.2;
+          ctx.beginPath();
+          ctx.moveTo(s.x - sl, s.y); ctx.lineTo(s.x + sl, s.y);
+          ctx.moveTo(s.x, s.y - sl); ctx.lineTo(s.x, s.y + sl);
+          ctx.stroke();
+        }
+      }
+
+      // 3. Background harmless meteors streaking behind interstellar skyscrapers
+      for (let i = 0; i < bgMeteors.length; i++) {
+        const b = bgMeteors[i];
+        const fade = Math.sin((b.life / b.maxLife) * Math.PI);
+        const spd = Math.hypot(b.vx, b.vy);
+        const tx = b.x - (b.vx / spd) * b.len;
+        const ty = b.y - (b.vy / spd) * b.len;
+        const grad = ctx.createLinearGradient(tx, ty, b.x, b.y);
+        grad.addColorStop(0, 'rgba(255, 224, 178, 0)');
+        grad.addColorStop(0.75, `rgba(255, 232, 198, ${(b.alpha * fade * 0.65).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(255, 248, 232, ${(b.alpha * fade).toFixed(3)})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = b.width;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+
+      // 4. Sweeping tower searchlights (atmospheric dust shafts behind buildings)
+      searchlights.forEach(sl => {
+        const ang = sl.baseAngle + Math.sin(globalTime * sl.speed + sl.phase) * sl.amp;
+        const ex = sl.x + Math.cos(ang) * sl.len;
+        const ey = sl.y + Math.sin(ang) * sl.len;
+        const spread = 0.065;
+        const lg = ctx.createLinearGradient(sl.x, sl.y, ex, ey);
+        lg.addColorStop(0, 'rgba(216, 234, 255, 0.14)');
+        lg.addColorStop(0.55, 'rgba(182, 212, 246, 0.045)');
+        lg.addColorStop(1, 'rgba(182, 212, 246, 0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath();
+        ctx.moveTo(sl.x, sl.y);
+        ctx.lineTo(sl.x + Math.cos(ang - spread) * sl.len, sl.y + Math.sin(ang - spread) * sl.len);
+        ctx.lineTo(sl.x + Math.cos(ang + spread) * sl.len, sl.y + Math.sin(ang + spread) * sl.len);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // 5. Interstellar Skyscrapers Layer
+      ctx.drawImage(cityCanvas, 0, 0, W, H);
+
+      // Live blinking aviation/orbital crimson beacons on skyscrapers
+      const alertFast = showerActive ? 2.6 : 1;
+      farTowers.forEach(t => {
+        if (!t.antenna) return;
+        const pulse = 0.3 + 0.7 * Math.pow(Math.max(0, Math.sin(globalTime * 1.6 * alertFast + t.beaconPhase)), 4);
+        const bx = t.x + t.w * 0.5;
+        const by = groundY - t.h - t.antH;
+        ctx.fillStyle = `rgba(255, 86, 76, ${(pulse * 0.72).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      midTowers.forEach(t => {
+        if (!t.antenna) return;
+        const pulse = 0.25 + 0.75 * Math.pow(Math.max(0, Math.sin(globalTime * 1.9 * alertFast + t.beaconPhase)), 3);
+        const bx = t.x + t.w * 0.5;
+        const by = groundY - t.h - t.antH;
+        ctx.fillStyle = `rgba(255, 92, 76, ${(pulse * 0.28).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 134, 118, ${(pulse * 0.95).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(bx, by, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Live vertical elevator lights on glass tower shafts
+      elevatorCars.forEach(e => {
+        ctx.fillStyle = 'rgba(250, 224, 170, 0.75)';
+        ctx.fillRect(e.x - 1, e.y - 3, 2, 6);
+        ctx.fillStyle = 'rgba(250, 224, 170, 0.18)';
+        ctx.fillRect(e.x - 3, e.y - 5, 6, 10);
+      });
+
+      // 6. Lunar Terrain & Promenade Deck
+      ctx.drawImage(terrainCanvas, 0, 0, W, H);
+
+      // 7. Cooling molten impact craters on the lunar surface
+      for (let i = 0; i < craters.length; i++) {
+        const cr = craters[i];
+        const cool = 1 - cr.life / cr.maxLife;
+        ctx.save();
+        ctx.fillStyle = `rgba(12, 10, 12, ${(0.55 * Math.min(1, cool * 2)).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(cr.x, groundY + 3, cr.rx, cr.rx * 0.22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (cool > 0.15) {
+          const glow = ctx.createRadialGradient(cr.x, groundY + 2, 1, cr.x, groundY + 2, cr.rx * 0.85);
+          glow.addColorStop(0, `rgba(255, 168, 72, ${(cool * 0.65).toFixed(3)})`);
+          glow.addColorStop(0.5, `rgba(210, 72, 26, ${(cool * 0.28).toFixed(3)})`);
+          glow.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.ellipse(cr.x, groundY + 2, cr.rx * 0.85, cr.rx * 0.28, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 8. Meteor Ground Telegraph Reticles & Faint Sky Sightlines
+      for (let i = 0; i < meteors.length; i++) {
+        const m = meteors[i];
+        const distLeft = Math.max(0, groundY - m.y);
+        const proximity = Math.max(0, Math.min(1, 1 - distLeft / (groundY + 180)));
+
+        // Very subtle descent trajectory line while approaching
+        if (proximity > 0.05 || !m.active) {
+          const lineA = m.active ? 0.1 + proximity * 0.16 : 0.22;
+          ctx.strokeStyle = m.kind === 'heavy'
+            ? `rgba(255, 152, 82, ${lineA.toFixed(3)})`
+            : `rgba(255, 206, 146, ${(lineA * 0.72).toFixed(3)})`;
+          ctx.lineWidth = m.kind === 'heavy' ? 1.4 : 0.9;
+          ctx.setLineDash([5, 7]);
+          ctx.beginPath();
+          ctx.moveTo(m.targetX - m.dirX * (m.active ? distLeft * 0.65 : groundY * 0.78),
+                     groundY - m.dirY * (m.active ? distLeft * 0.65 : groundY * 0.78));
+          ctx.lineTo(m.targetX, groundY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Ground impact warning ring (contracts as meteor closes in)
+        const ringR = Math.max(m.r * 0.95, (m.r * 2.5) * (1 - proximity * 0.62));
+        const ringA = 0.25 + proximity * 0.72;
+        ctx.save();
+        ctx.strokeStyle = m.kind === 'heavy'
+          ? `rgba(255, 110, 62, ${ringA.toFixed(3)})`
+          : `rgba(255, 194, 110, ${(ringA * 0.85).toFixed(3)})`;
+        ctx.lineWidth = m.kind === 'heavy' ? 2.1 : 1.4;
+        ctx.beginPath();
+        ctx.ellipse(m.targetX, groundY + 1, ringR, ringR * 0.24, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Subtle molten ground glow reflection beneath approaching bolide
+        const rg = ctx.createRadialGradient(m.targetX, groundY + 1, 1, m.targetX, groundY + 1, ringR * 1.15);
+        rg.addColorStop(0, m.kind === 'heavy'
+          ? `rgba(255, 130, 56, ${(proximity * 0.48).toFixed(3)})`
+          : `rgba(255, 184, 96, ${(proximity * 0.28).toFixed(3)})`);
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.ellipse(m.targetX, groundY + 1, ringR * 1.15, ringR * 0.36, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 9. Dash Afterimages
+      for (let i = 0; i < afterimages.length; i++) {
+        const a = afterimages[i];
+        const alpha = (1 - a.life / a.maxLife) * 0.36;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        drawAstronautSilhouette(a.x, a.y, a.facing, a.walkPhase);
+        ctx.restore();
+      }
+
+      // 10. Ground Shadow & Articulated Astronaut
+      if (player) {
+        const heightAboveGround = Math.max(0, groundY - player.y);
+        const shadowScale = Math.max(0.35, 1 - heightAboveGround / 280);
+        ctx.fillStyle = `rgba(2, 4, 8, ${(0.58 * shadowScale).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(player.x + 8, groundY + 2, 16 * shadowScale, 4.4 * shadowScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        const blink = player.invuln > 0 && !player.dead && Math.floor(player.invuln * 14) % 2 === 0;
+        if (!blink) {
+          drawAstronaut(player);
+        } else {
+          ctx.save();
+          ctx.globalAlpha = 0.42;
+          drawAstronaut(player);
+          ctx.restore();
+        }
+      }
+
+      // 11. Foreground Falling Meteors
+      for (let i = 0; i < meteors.length; i++) {
+        if (meteors[i].active) drawMeteor(meteors[i]);
+      }
+
+      // 12. Shockwaves & Particles
+      for (let i = 0; i < shockwaves.length; i++) {
+        const s = shockwaves[i];
+        const a = 1 - s.life / s.maxLife;
+        ctx.save();
+        ctx.strokeStyle = s.heavy
+          ? `rgba(255, 204, 146, ${(a * 0.72).toFixed(3)})`
+          : `rgba(208, 220, 236, ${(a * 0.46).toFixed(3)})`;
+        ctx.lineWidth = (s.heavy ? 3.2 : 1.8) * a;
+        ctx.beginPath();
+        ctx.ellipse(s.x, s.y + 1, s.r, s.r * 0.22, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (let i = 0; i < particles.length; i++) {
+        const pt = particles[i];
+        const a = pt.fade ? 1 - pt.life / pt.maxLife : 1;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, a);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r * (0.45 + 0.55 * a), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 13. Floating Score / Callout Text
+      for (let i = 0; i < floatingTexts.length; i++) {
+        const ft = floatingTexts[i];
+        const a = 1 - ft.life / ft.maxLife;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, a);
+        ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = ft.color;
+        ctx.shadowColor = 'rgba(0,0,0,0.8)';
+        ctx.shadowBlur = 8;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function drawMeteor(m) {
+      // Multi-layered tapering plasma tail
+      if (m.trail.length >= 2) {
+        const tailStart = m.trail[0];
+        // Wide warm outer glow wake
+        const gOuter = ctx.createLinearGradient(tailStart.x, tailStart.y, m.x, m.y);
+        gOuter.addColorStop(0, 'rgba(220, 78, 22, 0)');
+        gOuter.addColorStop(0.62, m.kind === 'heavy' ? 'rgba(255, 118, 36, 0.32)' : 'rgba(255, 128, 42, 0.24)');
+        gOuter.addColorStop(1, m.kind === 'heavy' ? 'rgba(255, 220, 146, 0.72)' : 'rgba(255, 206, 128, 0.58)');
+        ctx.strokeStyle = gOuter;
+        ctx.lineWidth = m.r * (m.kind === 'heavy' ? 2.5 : 2.1);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tailStart.x, tailStart.y);
+        ctx.lineTo(m.x, m.y);
+        ctx.stroke();
+
+        // Crisp superheated white-gold core streak
+        const gCore = ctx.createLinearGradient(
+          m.x - m.dirX * m.r * 5.2, m.y - m.dirY * m.r * 5.2,
+          m.x, m.y
+        );
+        gCore.addColorStop(0, 'rgba(255, 180, 90, 0)');
+        gCore.addColorStop(0.7, 'rgba(255, 232, 178, 0.75)');
+        gCore.addColorStop(1, '#fffdf4');
+        ctx.strokeStyle = gCore;
+        ctx.lineWidth = Math.max(2, m.r * 0.72);
+        ctx.beginPath();
+        ctx.moveTo(m.x - m.dirX * m.r * 5.2, m.y - m.dirY * m.r * 5.2);
+        ctx.lineTo(m.x, m.y);
+        ctx.stroke();
+      }
+
+      // Leading atmospheric ablation halo
+      const haloR = m.r * (m.kind === 'heavy' ? 2.8 : 2.3);
+      const hg = ctx.createRadialGradient(m.x + m.dirX * m.r * 0.25, m.y + m.dirY * m.r * 0.25, m.r * 0.2, m.x, m.y, haloR);
+      hg.addColorStop(0, '#fff9e6');
+      hg.addColorStop(0.32, m.kind === 'heavy' ? 'rgba(255, 196, 108, 0.85)' : 'rgba(255, 168, 76, 0.72)');
+      hg.addColorStop(0.65, 'rgba(224, 78, 22, 0.25)');
+      hg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating irregular craggy rock core
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      ctx.rotate(m.rot);
+      ctx.beginPath();
+      m.verts.forEach((v, idx) => {
+        if (idx === 0) ctx.moveTo(v.x, v.y);
+        else ctx.lineTo(v.x, v.y);
+      });
+      ctx.closePath();
+      const rg = ctx.createRadialGradient(-m.r * 0.25, -m.r * 0.25, 1, 0, 0, m.r * 1.1);
+      rg.addColorStop(0, '#8a6c5a');
+      rg.addColorStop(0.55, '#463834');
+      rg.addColorStop(1, '#201818');
+      ctx.fillStyle = rg;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 176, 86, 0.78)';
+      ctx.lineWidth = m.kind === 'heavy' ? 1.8 : 1.1;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawAstronautSilhouette(x, y, facing, walkPhase) {
+      ctx.save();
+      ctx.translate(x, y - 26);
+      ctx.scale(facing, 1);
+      ctx.fillStyle = '#9ad2fa';
+      ctx.beginPath();
+      ctx.arc(0, -14, 10, 0, Math.PI * 2);
+      ctx.roundRect(-8, -5, 16, 20, 5);
+      ctx.fill();
+      const stride = Math.sin(walkPhase) * 6;
+      ctx.fillRect(-6 + stride * 0.5, 14, 5, 12);
+      ctx.fillRect(1 - stride * 0.5, 14, 5, 12);
+      ctx.restore();
+    }
+
+    function drawAstronaut(p) {
+      const bob = p.onGround && Math.abs(p.vx) < 20 ? Math.sin(p.breathePhase) * 1.4 : 0;
+      const tilt = p.dead ? p.tumbleAngle : (p.dashTimer > 0 ? p.facing * 0.34 : Math.max(-0.22, Math.min(0.22, p.vx / 1300)));
+      const legSwing = !p.onGround ? 0.42 : (Math.abs(p.vx) > 20 ? Math.sin(p.walkPhase) * 0.62 : 0);
+
+      const remaining = MAX_HITS - p.hits;
+      const ledColor = remaining === 3 ? '#7ee4a8' : remaining === 2 ? '#f7b955' : '#ff5f57';
+
+      ctx.save();
+      ctx.translate(p.x, p.y - 26 + bob);
+      ctx.rotate(tilt);
+      ctx.scale(p.facing, 1);
+
+      // Subtle back-rim halo for crisp readability against dark interstellar towers
+      const aura = ctx.createRadialGradient(-2, -6, 6, 0, -4, 34);
+      aura.addColorStop(0, 'rgba(180, 214, 246, 0.14)');
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, -4, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rear antenna rising from PLSS backpack
+      ctx.strokeStyle = '#9aa8ba';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-11, -12);
+      ctx.lineTo(-14, -30 + Math.sin(globalTime * 4 + p.walkPhase) * 1.4);
+      ctx.stroke();
+      ctx.fillStyle = ledColor;
+      ctx.beginPath();
+      ctx.arc(-14, -30 + Math.sin(globalTime * 4 + p.walkPhase) * 1.4, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // PLSS Life-Support Backpack
+      ctx.fillStyle = '#c8d2df';
+      ctx.beginPath();
+      ctx.roundRect(-15, -7, 10, 20, 3);
+      ctx.fill();
+      ctx.fillStyle = '#7b899c';
+      ctx.fillRect(-15, -1, 10, 2.5);
+      // Integrity status LED on pack
+      ctx.fillStyle = ledColor;
+      ctx.beginPath();
+      ctx.arc(-12, -3, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Back Leg
+      ctx.save();
+      ctx.translate(-2, 12);
+      ctx.rotate(-legSwing);
+      ctx.fillStyle = '#b4c0cf';
+      ctx.beginPath();
+      ctx.roundRect(-3.8, 0, 7.6, 12.5, 3);
+      ctx.fill();
+      // Boot
+      ctx.fillStyle = '#4e5a6b';
+      ctx.beginPath();
+      ctx.roundRect(-4, 10.5, 10.5, 4.5, 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Back Arm
+      ctx.save();
+      ctx.translate(-1, -3);
+      ctx.rotate(legSwing * 0.85);
+      ctx.fillStyle = '#bcc7d6';
+      ctx.beginPath();
+      ctx.roundRect(-3, 0, 6, 13, 3);
+      ctx.fill();
+      ctx.fillStyle = '#536172';
+      ctx.beginPath();
+      ctx.arc(0, 13, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Torso (Artemis/Apollo white thermal suit with subtle shading)
+      const suitGrad = ctx.createLinearGradient(-8, -6, 9, 13);
+      suitGrad.addColorStop(0, '#f4f7fb');
+      suitGrad.addColorStop(0.65, '#d5dde8');
+      suitGrad.addColorStop(1, '#98a6b8');
+      ctx.fillStyle = suitGrad;
+      ctx.beginPath();
+      ctx.roundRect(-7.5, -6, 15, 20, 5.5);
+      ctx.fill();
+
+      // Chest control module (DCM)
+      ctx.fillStyle = '#5d6a7c';
+      ctx.beginPath();
+      ctx.roundRect(1, -2, 6, 7.5, 1.5);
+      ctx.fill();
+      ctx.fillStyle = '#e65848';
+      ctx.fillRect(2.3, -0.5, 2, 1.6);
+      ctx.fillStyle = '#8cc9f4';
+      ctx.fillRect(4.8, -0.5, 1.4, 1.6);
+
+      // Subtle mission accent stripe across waist
+      ctx.fillStyle = '#384658';
+      ctx.fillRect(-7.5, 9.5, 15, 2.2);
+
+      // Front Leg
+      ctx.save();
+      ctx.translate(2.2, 12);
+      ctx.rotate(legSwing);
+      ctx.fillStyle = '#e6ecf4';
+      ctx.beginPath();
+      ctx.roundRect(-3.8, 0, 7.6, 12.5, 3);
+      ctx.fill();
+      ctx.fillStyle = '#606d80';
+      ctx.beginPath();
+      ctx.roundRect(-3.8, 10.5, 10.8, 4.5, 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Front Arm
+      ctx.save();
+      ctx.translate(1.5, -2.5);
+      ctx.rotate(-legSwing * 0.85);
+      ctx.fillStyle = '#eaf0f7';
+      ctx.beginPath();
+      ctx.roundRect(-3, 0, 6, 13, 3);
+      ctx.fill();
+      ctx.fillStyle = '#637184';
+      ctx.beginPath();
+      ctx.arc(0, 13, 2.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Helmet Shell
+      const helmGrad = ctx.createRadialGradient(-2, -19, 1.5, 0, -15, 11.5);
+      helmGrad.addColorStop(0, '#ffffff');
+      helmGrad.addColorStop(0.65, '#dce3ec');
+      helmGrad.addColorStop(1, '#8c99ab');
+      ctx.fillStyle = helmGrad;
+      ctx.beginPath();
+      ctx.arc(0, -15, 10.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Iconic Gold Reflective Visor
+      const visorGrad = ctx.createLinearGradient(0, -21, 9, -9);
+      visorGrad.addColorStop(0, '#fff2bc');
+      visorGrad.addColorStop(0.32, '#e2b14a');
+      visorGrad.addColorStop(0.76, '#87571a');
+      visorGrad.addColorStop(1, '#3b240b');
+      ctx.fillStyle = visorGrad;
+      ctx.beginPath();
+      ctx.ellipse(3.6, -15.2, 6.2, 5.8, -0.08, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sky reflection glint across visor
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+      ctx.beginPath();
+      ctx.ellipse(4.8, -18, 3.2, 1.4, -0.42, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Visor cracks when damaged!
+      if (p.visorCrackLevel >= 1) {
+        ctx.strokeStyle = 'rgba(255, 245, 224, 0.85)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(2.5, -18.5);
+        ctx.lineTo(5.2, -15.5);
+        ctx.lineTo(3.8, -12.6);
+        if (p.visorCrackLevel >= 2) {
+          ctx.moveTo(5.2, -15.5);
+          ctx.lineTo(8.4, -14.2);
+          ctx.moveTo(3.8, -12.6);
+          ctx.lineTo(6.8, -11.2);
+        }
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    // ---------------------------------------------------------
+    // Boot & Main Loop
+    // ---------------------------------------------------------
+    let lastTs = performance.now();
+    function loop(ts) {
+      const dt = (ts - lastTs) / 1000;
+      lastTs = ts;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    player = createPlayer();
+    window.addEventListener('resize', resize);
+    resize();
+    updateHud();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>
